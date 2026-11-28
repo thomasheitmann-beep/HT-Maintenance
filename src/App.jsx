@@ -7533,21 +7533,21 @@ function InlineConfirmButton({ icon: Icon, label, color = "#EF4444", onConfirm }
   const [confirming, setConfirming] = useState(false);
   if (!confirming) {
     return (
-      <button onClick={() => setConfirming(true)} style={btnGhost(color)}>
+      <button onClick={() => setConfirming(true)} style={{ ...btnGhost(color), whiteSpace: "nowrap" }}>
         <Icon size={13} /> {label}
       </button>
     );
   }
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 8, background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.35)", borderRadius: 8, padding: "5px 8px" }}>
+    <span style={{ display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: 6, background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.35)", borderRadius: 8, padding: "5px 8px", whiteSpace: "nowrap", flexShrink: 0, maxWidth: "100%" }}>
       <span style={{ fontSize: 12, color: "#B91C1C", fontWeight: 600 }}>Confirmer ?</span>
       <button
         onClick={onConfirm}
-        style={{ background: "#EF4444", border: "none", color: "#fff", borderRadius: 6, padding: "5px 10px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
+        style={{ background: "#EF4444", border: "none", color: "#fff", borderRadius: 6, padding: "5px 10px", fontSize: 12, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}
       >
         Oui, supprimer
       </button>
-      <button onClick={() => setConfirming(false)} style={{ background: "none", border: "none", color: "#5B6B7D", fontSize: 12, cursor: "pointer", padding: "5px 6px" }}>
+      <button onClick={() => setConfirming(false)} style={{ background: "none", border: "none", color: "#5B6B7D", fontSize: 12, cursor: "pointer", padding: "5px 6px", whiteSpace: "nowrap" }}>
         Annuler
       </button>
     </span>
@@ -21725,7 +21725,7 @@ function EtudesCourbesView({ etudes, setEtudes, sites }) {
         <button onClick={creer} style={btnPrimary()}><Plus size={14} /> Nouvelle étude</button>
       </div>
       {!liste.length && <Card><div style={{ fontSize: 13, color: "#5B6B7D" }}>Aucune étude pour l'instant. Créez-en une pour tracer les courbes de plusieurs protections, placer des points d'essai et vérifier la sélectivité.</div></Card>}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 10 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 320px), 1fr))", gap: 12 }}>
         {liste.map((e) => (
           <Card key={e.id}>
             <div onClick={() => setOuverte(e.id)} style={{ cursor: "pointer" }}>
@@ -21733,8 +21733,8 @@ function EtudesCourbesView({ etudes, setEtudes, sites }) {
               <div style={{ fontSize: 12, color: "#5B6B7D", marginTop: 2 }}>{[e.client, e.site].filter(Boolean).join(" — ") || "—"}</div>
               <div style={{ fontSize: 11.5, color: "#8B96A3", marginTop: 4 }}>{(e.disjoncteurs || []).length} protection{(e.disjoncteurs || []).length > 1 ? "s" : ""}{e.date ? ` · ${dateFrIso(e.date)}` : ""}</div>
             </div>
-            <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-              <button onClick={() => setOuverte(e.id)} style={{ ...btnGhost(BRAND.blue), fontSize: 11.5, padding: "4px 10px" }}><PenLine size={12} /> Ouvrir</button>
+            <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
+              <button onClick={() => setOuverte(e.id)} style={{ ...btnGhost(BRAND.blue), fontSize: 12, padding: "5px 12px", whiteSpace: "nowrap" }}><PenLine size={12} /> Ouvrir</button>
               <InlineConfirmButton icon={Trash2} label="" onConfirm={() => supprimer(e.id)} />
             </div>
           </Card>
@@ -21754,7 +21754,20 @@ function EtudesCourbesView({ etudes, setEtudes, sites }) {
     </div>
   );
 }
+// Écran étroit (téléphone) : les lignes de saisie en tableau passent sur deux lignes au lieu de déborder.
+function useEcranEtroit(seuil = 640) {
+  const mq = typeof window !== "undefined" && window.matchMedia ? window.matchMedia(`(max-width: ${seuil}px)`) : null;
+  const [etroit, setEtroit] = useState(mq ? mq.matches : false);
+  useEffect(() => {
+    if (!mq) return undefined;
+    const f = (e) => setEtroit(e.matches);
+    if (mq.addEventListener) mq.addEventListener("change", f); else mq.addListener(f);
+    return () => { if (mq.removeEventListener) mq.removeEventListener("change", f); else mq.removeListener(f); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return etroit;
+}
 function EtudeCourbesEditeur({ etude, etudes, setEtudes, sites, maj, onRetour, onSupprimer }) {
+  const etroit = useEcranEtroit();
   const set = (k, v) => maj((e) => ({ ...e, [k]: v }));
   const setTr = (k, v) => maj((e) => ({ ...e, transfo: { ...(e.transfo || {}), [k]: v } }));
   const setD = (id, f) => maj((e) => ({ ...e, disjoncteurs: e.disjoncteurs.map((b) => (b.id === id ? f(b) : b)) }));
@@ -21866,11 +21879,11 @@ function EtudeCourbesEditeur({ etude, etudes, setEtudes, sites, maj, onRetour, o
                 <div style={{ marginTop: 10 }}>
                   <div style={{ fontSize: 12.5, fontWeight: 700, color: BRAND.blue, marginBottom: 6 }}>Seuils (réglages en courant primaire)</div>
                   {(b.seuils || []).map((s) => (
-                    <div key={s.id} style={{ display: "grid", gridTemplateColumns: "minmax(200px, 2fr) 90px 100px minmax(150px, 1.4fr) 90px 100px 28px", gap: 6, alignItems: "center", marginBottom: 5 }}>
-                      <Select value={s.label} onChange={(e) => setSL(s.id, e.target.value)}>{PARAM_SEUIL_TYPES.map((x) => <option key={x}>{x}</option>)}</Select>
+                    <div key={s.id} style={{ display: "grid", gridTemplateColumns: etroit ? "repeat(2, minmax(0, 1fr))" : "minmax(200px, 2fr) 90px 100px minmax(150px, 1.4fr) 90px 100px 28px", gap: 6, alignItems: "center", marginBottom: etroit ? 10 : 5, paddingBottom: etroit ? 8 : 0, borderBottom: etroit ? "1px solid #EEF1F5" : "none" }}>
+                      <Select style={etroit ? { gridColumn: "1 / -1" } : undefined} value={s.label} onChange={(e) => setSL(s.id, e.target.value)}>{PARAM_SEUIL_TYPES.map((x) => <option key={x}>{x}</option>)}</Select>
                       <Select value={s.fields.etat || "Actif"} onChange={(e) => setS(s.id, "etat", e.target.value)}><option>Actif</option><option>Inactif</option></Select>
                       {inp(s.fields.reglage, (v) => setS(s.id, "reglage", v), { num: true, ph: `Réglage (${uniteReglageSeuil(s) || "—"})` })}
-                      <Select value={s.fields.courbe || "Constant"} onChange={(e) => setS(s.id, "courbe", e.target.value)}>{LISTE_COURBE_RELAIS.map((x) => <option key={x}>{x}</option>)}</Select>
+                      <Select style={etroit ? { gridColumn: "1 / -1" } : undefined} value={s.fields.courbe || "Constant"} onChange={(e) => setS(s.id, "courbe", e.target.value)}>{LISTE_COURBE_RELAIS.map((x) => <option key={x}>{x}</option>)}</Select>
                       {estSeuilCEI(s) ? inp(s.fields.tms, (v) => setS(s.id, "tms", v), { num: true, ph: "TMS" }) : inp(s.fields.temporisation, (v) => setS(s.id, "temporisation", v), { num: true, ph: "Tempo" })}
                       {estSeuilCEI(s) ? <span style={{ fontSize: 11, color: "#8B96A3" }}>courbe</span> : <Select value={s.fields.temporisation_unite || "s"} onChange={(e) => setS(s.id, "temporisation_unite", e.target.value)}><option>s</option><option>ms</option></Select>}
                       <button onClick={() => setD(b.id, (x) => ({ ...x, seuils: x.seuils.filter((y) => y.id !== s.id) }))} title="Supprimer le seuil" style={{ background: "none", border: "none", color: "#C0392B", cursor: "pointer" }}><Trash2 size={13} /></button>
@@ -21883,7 +21896,7 @@ function EtudeCourbesEditeur({ etude, etudes, setEtudes, sites, maj, onRetour, o
                 <div style={{ marginTop: 10, overflowX: "auto" }}>
                   <div style={{ fontSize: 12.5, fontWeight: 700, color: BRAND.blue, marginBottom: 4 }}>Protections ANSI</div>
                   <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}><tbody>
-                    {ansi.map((x, i) => <tr key={i} style={{ borderBottom: "1px solid #EEF1F5", color: x.etat === "Inactif" ? "#8B96A3" : undefined }}><td style={{ padding: "4px 6px", fontWeight: 600 }}>{x.code}</td><td style={{ padding: "4px 6px" }}>{x.etat}</td><td style={{ padding: "4px 6px" }}>{x.reglage}</td><td style={{ padding: "4px 6px" }}>{x.temps}</td></tr>)}
+                    {ansi.map((x, i) => <tr key={i} style={{ borderBottom: "1px solid #EEF1F5", color: x.etat === "Inactif" ? "#8B96A3" : undefined }}><td style={{ padding: "4px 6px", fontWeight: 600 }}>{x.code}</td><td style={{ padding: "4px 6px", whiteSpace: "nowrap" }}>{x.etat}</td><td style={{ padding: "4px 6px", whiteSpace: "nowrap" }}>{x.reglage}</td><td style={{ padding: "4px 6px" }}>{x.temps}</td></tr>)}
                   </tbody></table>
                 </div>
               )}
@@ -21924,7 +21937,7 @@ function EtudeCourbesEditeur({ etude, etudes, setEtudes, sites, maj, onRetour, o
                   <div style={{ fontSize: 12.5, fontWeight: 700, color: BRAND.blue, marginBottom: 4 }}>Points de la courbe (lus sur la courbe du fabricant)</div>
                   <div style={{ fontSize: 11, color: "#8B96A3", marginBottom: 6 }}>Courant en A et temps en s : préarc (courbe minimale) et fonctionnement (courbe maximale). Une seule colonne suffit pour tracer une courbe ; 6 à 10 points répartis de 1 s à 10 ms environ.</div>
                   {(b.points || []).map((q) => (
-                    <div key={q.id} style={{ display: "grid", gridTemplateColumns: "120px 120px 120px 28px", gap: 6, marginBottom: 4 }}>
+                    <div key={q.id} style={{ display: "grid", gridTemplateColumns: etroit ? "repeat(3, minmax(0, 1fr)) 28px" : "120px 120px 120px 28px", gap: 6, marginBottom: 4 }}>
                       {inp(q.I, (v) => setP(q.id, "I", v), { num: true, ph: "Courant (A)" })}
                       {inp(q.tPre, (v) => setP(q.id, "tPre", v), { num: true, ph: "Préarc (s)" })}
                       {inp(q.tTot, (v) => setP(q.id, "tTot", v), { num: true, ph: "Fonctionnement (s)" })}
@@ -21962,7 +21975,7 @@ function EtudeCourbesEditeur({ etude, etudes, setEtudes, sites, maj, onRetour, o
               {champ("tsd (s)", inp(p.tsd, (v) => setB("tsd", v), { num: true, dis: lie }))}
               {champ("I²t", <Select value={p.i2t || "OFF"} disabled={lie} onChange={(e) => setB("i2t", e.target.value)}><option>OFF</option><option>ON</option></Select>)}
               {champ("Ii (× In)", inp(p.ii, (v) => setB("ii", v), { num: true, dis: lie }))}
-              {champ("Fonctions actives", <div style={{ display: "flex", gap: 10, fontSize: 12, paddingTop: 6 }}><label><input type="checkbox" checked={p.crOn !== false} disabled={lie} onChange={(e) => setB("crOn", e.target.checked)} /> court retard</label><label><input type="checkbox" checked={p.iiOn !== false} disabled={lie} onChange={(e) => setB("iiOn", e.target.checked)} /> instantané</label></div>)}
+              {champ("Fonctions actives", <div style={{ display: "flex", gap: 12, fontSize: 12, paddingTop: 6, flexWrap: "wrap", whiteSpace: "nowrap" }}><label><input type="checkbox" checked={p.crOn !== false} disabled={lie} onChange={(e) => setB("crOn", e.target.checked)} /> court retard</label><label><input type="checkbox" checked={p.iiOn !== false} disabled={lie} onChange={(e) => setB("iiOn", e.target.checked)} /> instantané</label></div>)}
             </div>
             {!m && <div style={{ fontSize: 12, color: "#B5730A", marginTop: 8 }}>Renseignez au moins In et Ir pour tracer la courbe.</div>}
             <details style={{ marginTop: 10 }}>
@@ -21983,12 +21996,12 @@ function EtudeCourbesEditeur({ etude, etudes, setEtudes, sites, maj, onRetour, o
                 const v = verdictEssaiCourbe(m, e);
                 const f = (x) => (x === null || x === undefined ? "—" : x < 1 ? `${Math.round(x * 1000)} ms` : `${String(Math.round(x * 100) / 100).replace(".", ",")} s`);
                 return (
-                  <div key={e.id} style={{ display: "grid", gridTemplateColumns: "140px 110px 100px 1fr 28px", gap: 6, alignItems: "center", marginBottom: 5 }}>
+                  <div key={e.id} style={{ display: "grid", gridTemplateColumns: etroit ? "minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) 28px" : "140px 110px 100px 1fr 28px", gap: 6, alignItems: "center", marginBottom: etroit ? 10 : 5 }}>
                     <Select value={e.fonction} onChange={(ev) => setE(e.id, "fonction", ev.target.value)}>{FONCTIONS_ESSAI_COURBE.map((x) => <option key={x}>{x}</option>)}</Select>
                     {inp(e.I, (x) => setE(e.id, "I", x), { num: true, ph: "Courant (A)" })}
                     {inp(e.t, (x) => setE(e.id, "t", x), { num: true, ph: "Temps (s)" })}
-                    <div style={{ fontSize: 11.5, color: v && v.ok === false ? "#C0392B" : v && v.ok ? "#1F7A3A" : "#5B6B7D" }}>{v ? <>fenêtre {f(v.non)} → {f(v.max)}{v.texte ? <b> · {v.texte}</b> : ""}</> : ""}</div>
-                    <button onClick={() => setD(b.id, (x) => ({ ...x, essais: x.essais.filter((y) => y.id !== e.id) }))} title="Supprimer l'essai" style={{ background: "none", border: "none", color: "#C0392B", cursor: "pointer" }}><Trash2 size={13} /></button>
+                    <div style={{ fontSize: 11.5, color: v && v.ok === false ? "#C0392B" : v && v.ok ? "#1F7A3A" : "#5B6B7D", ...(etroit ? { gridColumn: "1 / -2", gridRow: 2 } : {}) }}>{v ? <>fenêtre {f(v.non)} → {f(v.max)}{v.texte ? <b> · {v.texte}</b> : ""}</> : ""}</div>
+                    <button onClick={() => setD(b.id, (x) => ({ ...x, essais: x.essais.filter((y) => y.id !== e.id) }))} title="Supprimer l'essai" style={{ background: "none", border: "none", color: "#C0392B", cursor: "pointer", ...(etroit ? { gridColumn: 4, gridRow: 1 } : {}) }}><Trash2 size={13} /></button>
                   </div>
                 );
               })}
@@ -31428,7 +31441,9 @@ function AppPrincipale({ currentUser, onLogout }) {
           .no-print { display: none !important; }
           .print-only { display: block !important; }
         }
-        .app-shell { padding: 24px; overflow-wrap: anywhere; }
+        .app-shell { padding: 24px; overflow-wrap: break-word; }
+        /* Boutons, pastilles et en-têtes : jamais de coupure au milieu d'un mot (Safari coupait « Ouvri-r », « Annul-er »). */
+        .app-shell button, .app-shell th, .app-shell label { overflow-wrap: normal; word-break: normal; }
         /* Petits écrans (iPhone / iPad) : aucun champ ne doit dépasser de son cadre.
            - champs : jamais plus larges que leur conteneur ;
            - date / heure : Safari iOS leur impose une largeur minimale native (cause du débordement
@@ -31662,11 +31677,11 @@ function AppPrincipale({ currentUser, onLogout }) {
         {conditionsOuvertes && <ConditionsUtilisation user={currentUser} forcer onFermer={() => setConditionsOuvertes(false)} />}
         {/* Navigation au pouce sur téléphone */}
         <nav className="nav-mobile" aria-label="Navigation principale">
-          {[["sites", "Interventions", Building2], ["interventions", "CRI", ClipboardList], ["calendrier", "Calendrier", Clock], ["rapports", "Rapports", FileText], ["parc", "Parc", Layers], ["courbes", "Courbes", Activity], ["scanner", "Scanner", QrCode]].map(([k, libelle, Icone]) => {
+          {[["sites", "Interv.", Building2], ["interventions", "CRI", ClipboardList], ["calendrier", "Agenda", Clock], ["rapports", "Rapports", FileText], ["parc", "Parc", Layers], ["courbes", "Courbes", Activity], ["scanner", "Scanner", QrCode]].map(([k, libelle, Icone]) => {
             const actif = k !== "scanner" && !selected && !selectedIv && view === k;
             return (
               <button key={k} onClick={() => { if (k === "scanner") { setScannerOuvert(true); return; } setSelectedId(null); setSelectedIvId(null); setView(k); window.scrollTo(0, 0); }}
-                style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 3, background: "none", border: "none", color: actif ? BRAND.amber : BRAND.silver, fontSize: 10.5, fontWeight: 700, padding: "6px 2px", cursor: "pointer", fontFamily: "inherit" }}>
+                style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 3, background: "none", border: "none", color: actif ? BRAND.amber : BRAND.silver, fontSize: 10.5, fontWeight: 700, padding: "6px 2px", cursor: "pointer", fontFamily: "inherit", minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                 <Icone size={20} />{libelle}
               </button>
             );
