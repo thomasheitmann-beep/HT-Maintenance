@@ -22839,6 +22839,16 @@ function genererCodeQR() {
   return "HTM-" + out.join("");
 }
 const RE_CODE_QR = /^HTM-[23456789A-HJKMNP-Z]{8}$/;
+// Depuis 11/2026, le QR contient l'adresse de la fiche d'information publique (public/e.html) suivie du code :
+// un client qui le scanne voit le logo, le numéro et la procédure d'appel — aucune donnée, aucun accès à l'application.
+// L'application en extrait le code ; les anciennes étiquettes (code seul) restent lues.
+const URL_FICHE_QR = "https://ht-maintenance.vercel.app/e.html?";
+const contenuQR = (code) => URL_FICHE_QR + code;
+function codeEtiquette(texte) {
+  const t = String(texte || "").trim().toUpperCase();
+  const m = /HTM-[23456789A-HJKMNP-Z]{8}/.exec(t);
+  return m ? m[0] : t;
+}
 function chargerImage(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }); }
 function moisAnnee(dateISO) { const m = /^(\d{4})-(\d{2})/.exec(String(dateISO || "")); return m ? `${m[2]}/${m[1]}` : "—"; }
 // Image de l'étiquette (noir et blanc, pour imprimante thermique) — ruban 36 mm ou 24 mm.
@@ -22852,7 +22862,7 @@ async function genererEtiquetteQR(eq, info, format = "36") {
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = "#FFFFFF"; ctx.fillRect(0, 0, W, H);
   const marge = Math.round(H * 0.06), q = H - 2 * marge;
-  const qrUrl = await QRCode.toDataURL(code, { errorCorrectionLevel: "M", margin: 0, width: q * 2, color: { dark: "#000000", light: "#FFFFFF" } });
+  const qrUrl = await QRCode.toDataURL(contenuQR(code), { errorCorrectionLevel: "M", margin: 0, width: q * 2, color: { dark: "#000000", light: "#FFFFFF" } });
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(await chargerImage(qrUrl), marge, marge, q, q);
   const x = marge * 2 + q, largeurTexte = W - x - marge;
@@ -22963,11 +22973,11 @@ async function lireEtiquetteDepuisPhoto(file) {
       const c = document.createElement("canvas"); c.width = w; c.height = h;
       const ctx = c.getContext("2d", { willReadFrequently: true }); ctx.drawImage(img, 0, 0, w, h);
       if ("BarcodeDetector" in window) {
-        try { const r = await new window.BarcodeDetector({ formats: ["qr_code"] }).detect(c); if (r && r[0]) return { code: String(r[0].rawValue).trim().toUpperCase(), via: "qr" }; } catch (e) { /* repli jsQR */ }
+        try { const r = await new window.BarcodeDetector({ formats: ["qr_code"] }).detect(c); if (r && r[0]) return { code: codeEtiquette(r[0].rawValue), via: "qr" }; } catch (e) { /* repli jsQR */ }
       }
       const m = await import("jsqr"); const jsQR = m.default || m;
       const r = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: "attemptBoth" });
-      if (r && r.data) return { code: String(r.data).trim().toUpperCase(), via: "qr" };
+      if (r && r.data) return { code: codeEtiquette(r.data), via: "qr" };
     }
   } finally {
     URL.revokeObjectURL(url);
@@ -23016,7 +23026,7 @@ function ScannerEquipement({ sites, archives = null, onClose, onOpenSite, onRepr
               const r = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: "dontInvert" });
               texte = r ? r.data : null;
             }
-            if (texte) { setCode(String(texte).trim().toUpperCase()); return; }
+            if (texte) { setCode(codeEtiquette(texte)); return; }
           }
           raf = requestAnimationFrame(boucle);
         };
@@ -23054,7 +23064,7 @@ function ScannerEquipement({ sites, archives = null, onClose, onOpenSite, onRepr
             {lecturePhoto && <div style={{ fontSize: 12, color: "#5B6B7D" }}>{lecturePhoto}</div>}
             <div style={{ display: "flex", gap: 8 }}>
               <input value={saisie} onChange={(e) => setSaisie(e.target.value.toUpperCase())} placeholder="ou saisir le code : HTM-XXXXXXXX" style={{ ...inputStyle, fontFamily: "monospace" }} />
-              <button onClick={() => saisie.trim() && setCode(saisie.trim())} style={btnGhost(BRAND.blue)}>OK</button>
+              <button onClick={() => saisie.trim() && setCode(codeEtiquette(saisie))} style={btnGhost(BRAND.blue)}>OK</button>
             </div>
           </>
         )}
