@@ -12693,7 +12693,53 @@ const CHAMPS_PLAQUE_STRUCTURANTS = {
   presenceTC: "ajoute ou retire les contrôles des TC",
   fonction: "modifie les caractéristiques demandées (ex. tore homopolaire)",
 };
-function BoutonLirePlaque({ champs, valeursActuelles = {}, onAppliquer, typeEquipement, contexte = "", libelle = "Lire la plaque", compact = false, transformer = null }) {
+// ----- Lecture des réglages sur la face avant du déclencheur (photo → réglages proposés, validation champ par champ) -----
+// Les champs envoyés dépendent de l'unité reconnue (reglagesAffichesDeclencheur) ; l'IA rend les valeurs telles que gravées
+// (multiples, secondes, cran), l'application les convertit dans les unités de la fiche (Ii en kA, tsd et tg en ms).
+function champsLectureDeclencheur(eq, R) {
+  const id = eq.identification || {}, sans = (k) => !R || k;
+  const c = [];
+  if (!String(id.referenceRelais || "").trim()) c.push({ key: "id_referenceRelais", label: "Référence de l'unité de déclenchement (ex. Micrologic 5.0, STR22SE, Ekip Dip LSI)" });
+  c.push({ key: "sl_inominal", label: "Calibre In du déclencheur ou du rating plug (A)" });
+  if (sans(!R || !R.sansLong)) {
+    c.push({ key: "sl_k1", label: "Io / K1 : réglage de base du long retard (multiple de In ; s'il n'y a qu'un seul réglage Ir ou I1, le mettre ici)" });
+    c.push({ key: "sl_k2", label: "Ir / K2 : réglage fin du long retard (multiple de Io), seulement s'il existe une seconde molette" });
+    if (!R || !R.trFixe) c.push({ key: "sl_tr", label: "Temporisation long retard tr / t1 (s)" });
+    if (!R || R.trX) c.push({ key: "sl_tr_classe", label: "Multiple de Ir auquel tr est défini (gravé près de la molette, ex. 1.5, 6 ou 7.2)", options: ["1.5", "6", "7.2"] });
+  }
+  if (!R || R.court) {
+    c.push({ key: "cc_k", label: `Seuil de court retard Isd / Im / I2 (multiple de ${R ? R.isdBase : "Ir, ou de In si la molette l'indique"})` });
+    if (!R || !R.tsdFixe) {
+      if (R && R.crans && R.crans[0][1] === "cran 1") c.push({ key: "cc_tsd_cran", label: "Temporisation de court retard : numéro du cran pointé (1 à 4)" });
+      else c.push({ key: "cc_tsd_s", label: "Temporisation de court retard tsd / t2 (s)" });
+    }
+    if (!R || R.i2t) c.push({ key: "cc_i2t", label: "Court retard en I²t (position « I²t on » ou équivalent)", options: ["ON", "OFF"] });
+  }
+  if (!R || (R.ii && !R.iiFixe)) {
+    c.push({ key: "inst_ii_xIn", label: "Seuil instantané Ii / I3 (multiple de In)" });
+    c.push({ key: "inst_ii_kA", label: "Seuil instantané Ii (kA), seulement si la molette est graduée en kA" });
+  }
+  c.push({ key: "pt_ig", label: "Seuil de protection terre Ig (A), seulement s'il est indiqué en ampères" });
+  c.push({ key: "pt_tg", label: "Temporisation de protection terre tg (s)" });
+  return c;
+}
+function contexteLectureDeclencheur(R, nom) {
+  return "La photo montre la FACE AVANT d'un déclencheur de disjoncteur basse tension (molettes, commutateurs ou écran de réglage), et non une plaque signalétique. "
+    + "Lis la position de chaque molette (valeur pointée par le repère ou la flèche) ou la valeur affichée à l'écran. Ne déduis aucune valeur d'une autre : un réglage non visible est omis. "
+    + (nom ? `Unité de déclenchement : ${nom}. ${R && R.texte ? `Caractéristiques de cette unité : ${R.texte}` : ""}` : "Unité de déclenchement non identifiée : relève aussi sa référence si elle est écrite.");
+}
+const nombreLu = (v) => { const x = parseFloat(String(v ?? "").replace(",", ".").replace(/[^\d.\-]/g, "")); return isNaN(x) ? null : x; };
+function controleLectureDeclencheur(R) {
+  return (key, lu) => {
+    const x = nombreLu(lu);
+    if (key === "sl_k1" || key === "sl_k2") return x !== null && (x < 0.4 || x > 1) ? "Valeur hors de la plage habituelle (0,4 à 1)." : null;
+    if (key === "cc_tsd_cran") return x !== null && ![1, 2, 3, 4].includes(x) ? "Cran inexistant sur cette unité (1 à 4)." : null;
+    if (key === "cc_tsd_s" && R && R.crans && x !== null && !R.crans.some(([v]) => Math.abs(v - x) < 1e-6)) return `Pas un cran de cette unité (${R.crans.map(([, l]) => l).join(", ")}).`;
+    if (key === "cc_i2t" && R && !R.i2t) return "Cette unité n'a pas d'I²t.";
+    return null;
+  };
+}
+function BoutonLirePlaque({ champs, valeursActuelles = {}, onAppliquer, typeEquipement, contexte = "", libelle = "Lire la plaque", compact = false, transformer = null, titre = "Informations lues sur la plaque", controle = null, aide = null }) {
   const inputRef = useRef(null);
   const [lecture, setLecture] = useState(false);
   const [erreur, setErreur] = useState("");
@@ -12714,6 +12760,10 @@ function BoutonLirePlaque({ champs, valeursActuelles = {}, onAppliquer, typeEqui
         // Coché d'office si le champ est vide ; une valeur déjà saisie n'est remplacée que sur décision.
         const structurant = CHAMPS_PLAQUE_STRUCTURANTS[c.key] || null;
         return { key: c.key, label: c.label, lu, actuel, incertain: (r.incertains || []).includes(c.key), coche: !actuel.trim() && !structurant && lu !== actuel, structurant };
+      }).map((l) => {
+        // Contrôle de cohérence propre à l'appelant (ex. cran inexistant sur l'unité de déclenchement) : signalé, jamais coché d'office.
+        const alerte = controle ? controle(l.key, l.lu) : null;
+        return alerte ? { ...l, alerte, coche: false } : l;
       });
       setResultat({ lignes, texte: r.texte || "", commentaire: r.commentaire || "" });
     } catch (e) {
@@ -12734,14 +12784,14 @@ function BoutonLirePlaque({ champs, valeursActuelles = {}, onAppliquer, typeEqui
       <input ref={inputRef} type="file" accept="image/*" style={{ display: "none" }}
         onChange={(e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; surFichier(f); }} />
       <button onClick={() => inputRef.current && inputRef.current.click()} disabled={lecture} style={{ ...btnGhost(BRAND.blue), ...(compact ? { padding: "5px 9px" } : {}), opacity: lecture ? 0.6 : 1 }}
-        title="Prendre la plaque ou l'étiquette en photo, ou choisir une photo existante (photothèque, fichiers) : les informations lisibles sont proposées pour remplir les champs">
+        title={aide || "Prendre la plaque ou l'étiquette en photo, ou choisir une photo existante (photothèque, fichiers) : les informations lisibles sont proposées pour remplir les champs"}>
         <Camera size={13} /> {lecture ? "Lecture en cours…" : libelle}
       </button>
       {erreur && <span style={{ fontSize: 11, color: "#C0392B", maxWidth: 260 }}>{erreur}</span>}
       {resultat && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
           <div style={{ background: "#fff", borderRadius: 12, width: "min(560px, 100%)", maxHeight: "90vh", overflowY: "auto", padding: 16, boxShadow: "0 20px 50px rgba(0,0,0,0.35)" }}>
-            <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 4, color: "#1A1F26" }}>Informations lues sur la plaque</div>
+            <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 4, color: "#1A1F26" }}>{titre}</div>
             <div style={{ fontSize: 11.5, color: "#5B6B7D", marginBottom: 10 }}>Cochez les valeurs à reprendre (modifiables avant validation). Orange : lecture incertaine, à vérifier.</div>
             {resultat.lignes.length === 0 ? (
               <div style={{ fontSize: 13, color: "#B5730A", padding: "10px 0" }}>Aucune information exploitable n'a été trouvée pour ces champs. Essayez une photo plus nette, de face et sans reflet.</div>
@@ -12754,13 +12804,14 @@ function BoutonLirePlaque({ champs, valeursActuelles = {}, onAppliquer, typeEqui
                     style={{ ...inputStyle, width: "100%", boxSizing: "border-box", padding: "6px 8px", fontSize: 13, marginTop: 3, ...(l.incertain ? { borderColor: "#E0A040", background: "#FDF6EC" } : {}) }} />
                   <div style={{ fontSize: 11, color: "#8B96A3", marginTop: 2 }}>Actuel : {l.actuel || "—"}{l.incertain ? " · lecture incertaine" : ""}</div>
                   {l.structurant && <div style={{ fontSize: 11, color: "#B5730A", marginTop: 2 }}>⚠ Non coché d'office : ce choix {l.structurant}. À cocher seulement si la plaque le confirme.</div>}
+                  {l.alerte && <div style={{ fontSize: 11, color: "#B5730A", marginTop: 2 }}>⚠ {l.alerte} Non coché d'office.</div>}
                 </div>
               </div>
             ))}
             {resultat.commentaire && <div style={{ fontSize: 12, color: "#3E4A5C", background: "#EEF2F6", borderRadius: 6, padding: "6px 8px", marginTop: 10 }}>{resultat.commentaire}</div>}
             {resultat.texte && (
               <div style={{ marginTop: 8 }}>
-                <span onClick={() => setVoirTexte((v) => !v)} style={{ fontSize: 11.5, color: "#0A5DA8", cursor: "pointer" }}>{voirTexte ? "Masquer" : "Voir"} le texte lu sur la plaque</span>
+                <span onClick={() => setVoirTexte((v) => !v)} style={{ fontSize: 11.5, color: "#0A5DA8", cursor: "pointer" }}>{voirTexte ? "Masquer" : "Voir"} le texte lu sur la photo</span>
                 {voirTexte && <pre style={{ whiteSpace: "pre-wrap", fontSize: 11.5, background: "#F7F8FA", border: "1px solid #E2E6EB", borderRadius: 6, padding: 8, marginTop: 4 }}>{resultat.texte}</pre>}
               </div>
             )}
@@ -17588,7 +17639,38 @@ function BRKReglagePanel({ eq, update, custom, onAddCustom, onChangeCustom, onRe
   return (
     <>
       <Card style={{ marginBottom: 14 }}>
-        <SectionTitle>Réglage du disjoncteur</SectionTitle>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+          <SectionTitle>Réglage du disjoncteur</SectionTitle>
+          {(() => {
+            const In0 = n(sl.inominal), pt = (reglage.protection_terre || {}).fields || {};
+            const actuels = {
+              id_referenceRelais: (eq.identification || {}).referenceRelais || "", sl_inominal: sl.inominal || "", sl_k1: sl.k1 || "", sl_k2: sl.k2 || "", sl_tr: sl.tr || "", sl_tr_classe: sl.tr_classe || "",
+              cc_k: cc.k || "", cc_tsd_s: numOf(cc.tsd) !== null ? String(numOf(cc.tsd) / 1000) : "", cc_tsd_cran: numOf(cc.tsd) !== null ? String(Math.round(numOf(cc.tsd) / 100)) : "", cc_i2t: cc.i2t || "",
+              inst_ii_kA: inst.ii || "", inst_ii_xIn: numOf(inst.ii) !== null && In0 ? String(Math.round((numOf(inst.ii) * 1000 / In0) * 100) / 100) : "",
+              pt_ig: pt.ig || "", pt_tg: numOf(pt.tg) !== null ? String(numOf(pt.tg) / 1000) : "",
+            };
+            const appliquerLecture = (patch) => {
+              const ident = { ...(eq.identification || {}) }, r = { ...reglage };
+              const majF = (item, champ, v) => { r[item] = { ...(r[item] || {}), fields: { ...(((r[item] || {}).fields) || {}), [champ]: v } }; };
+              if (patch.id_referenceRelais) ident.referenceRelais = patch.id_referenceRelais;
+              ["inominal", "k1", "k2", "tr", "tr_classe"].forEach((k) => { if (patch["sl_" + k] !== undefined) majF("surcharge_longue", k, patch["sl_" + k]); });
+              if (patch.cc_k !== undefined) majF("cc_temporise", "k", patch.cc_k);
+              if (patch.cc_tsd_cran !== undefined && nombreLu(patch.cc_tsd_cran) !== null) majF("cc_temporise", "tsd", String(nombreLu(patch.cc_tsd_cran) * 100));
+              if (patch.cc_tsd_s !== undefined && nombreLu(patch.cc_tsd_s) !== null) majF("cc_temporise", "tsd", String(Math.round(nombreLu(patch.cc_tsd_s) * 1000 * 10) / 10));
+              if (patch.cc_i2t !== undefined) majF("cc_temporise", "i2t", /on/i.test(patch.cc_i2t) ? "ON" : "OFF");
+              const InL = nombreLu(patch.sl_inominal) || In0;
+              if (patch.inst_ii_kA !== undefined && nombreLu(patch.inst_ii_kA) !== null) majF("instantane", "ii", String(nombreLu(patch.inst_ii_kA)));
+              else if (patch.inst_ii_xIn !== undefined && nombreLu(patch.inst_ii_xIn) !== null && InL) majF("instantane", "ii", String(Math.round(nombreLu(patch.inst_ii_xIn) * InL) / 1000));
+              if (patch.pt_ig !== undefined) majF("protection_terre", "ig", patch.pt_ig);
+              if (patch.pt_tg !== undefined && nombreLu(patch.pt_tg) !== null) majF("protection_terre", "tg", String(Math.round(nombreLu(patch.pt_tg) * 1000)));
+              update(appliquerEtatsAutoDisjoncteur({ ...eq, identification: ident, controles: { ...eq.controles, reglage_disjoncteur: r } }));
+            };
+            return <BoutonLirePlaque compact libelle="Lire les réglages (photo)" titre="Réglages lus sur le déclencheur"
+              aide="Photographier la face avant du déclencheur (molettes, commutateurs ou écran de réglage) : les réglages lus sont proposés, à valider un par un"
+              typeEquipement="Déclencheur de disjoncteur BT (face avant)" contexte={contexteLectureDeclencheur(R, dRegl ? dRegl.nom : null)}
+              champs={champsLectureDeclencheur(eq, R)} valeursActuelles={actuels} controle={controleLectureDeclencheur(R)} onAppliquer={appliquerLecture} />;
+          })()}
+        </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "8px 0", borderBottom: "1px solid #E2E6EB" }}>
             <span style={{ fontSize: 12.5, color: "#3E4A5C", flex: "1 1 160px" }}>Surcharge longue</span>
