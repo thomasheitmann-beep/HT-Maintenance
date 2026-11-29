@@ -764,7 +764,7 @@ const FENETRES_COURT_RETARD_STR53 = [
 const interpLog = (pts, x) => { if (x <= pts[0][0]) return pts[0][1]; for (let k = 1; k < pts.length; k++) if (x <= pts[k][0]) { const [a, va] = pts[k - 1], [b, vb] = pts[k]; return va + (vb - va) * Math.log(x / a) / Math.log(b / a); } return pts[pts.length - 1][1]; };
 DECLENCHEURS_SCHNEIDER["STR53UE (Compact NS 400-630)"] = {
   marque: "Merlin Gerin", court: "STR53UE", source: "Merlin Gerin — catalogue Compact 80 à 3200 A (01), tableau STR23SE / STR53UE",
-  c: 0.84375, refX: 6, tr6Fixe: null, corrCranMini: 1.2,
+  c: 0.84375, refX: 6, trImpose: true, tr6Fixe: null, corrCranMini: 1.2,
   tolLong: (tr6, x) => interpLog(tr6 <= 0.5 ? [[1.5, 0.53], [6, 0.8]] : [[1.5, 0.69], [6, 0.75], [7.2, 0.71]], x),
   courtRetard: { precision: 0.15, i2t: true, table: "str53" }, instantane: { precision: 0.10, non: 0, max: 0.05 },
   noteNature: "fenêtres publiées (temps maximums) ; I²t et instantané : point de définition, précision et temps non publiés",
@@ -779,6 +779,36 @@ DECLENCHEURS_SCHNEIDER["STR22ME (Compact NS 100-250, moteur)"] = {
   noteNature: "fenêtre publiée (classe 10) ; instantané : précision et temps non publiés",
   texteLong: "STR22ME (moteur, classe 10) : surcharge longue fixe, fenêtre publiée 120 à 320 s à 1,5 × Ir, 6 à 15 s à 6 × Ir, 4 à 10 s à 7,2 × Ir. Court retard : Isd fixe à 13 × Ir ±20 % (coupure ≤ 60 ms). Instantané fixe à 15 × In (précision et temps non publiés : ±10 % et ≤ 50 ms retenus). Saisir Isd = 13 et Ii = 15.",
 };
+// Plages de la temporisation de court retard (indication dans l'étude de courbes), reprises des sources de chaque fiche.
+const PLAGES_TSD_DECLENCHEUR = {
+  "Ekip Touch / Hi-Touch / G Touch / G Hi-Touch (ABB SACE Emax 2)": "0,05 à 0,8 s", "Ekip Dip (ABB SACE Emax 2)": "0,1 à 0,8 s",
+  "PR121/P (ABB SACE Emax)": "0,05 à 0,8 s", "PR122/P (ABB SACE Emax)": "0,05 à 0,8 s", "PR123/P (ABB SACE Emax)": "0,05 à 0,8 s",
+  "PR331/P – PR332/P – PR333/P (ABB Tmax T7 / T8, Emax X1)": "0,05 à 0,8 s (PR331/P : 0,1 à 0,8 s)", "PR333/P (ABB Tmax T7 / T8, Emax X1)": "0,05 à 0,8 s",
+  "PR221DS (ABB Tmax T4 / T5 / T6)": "0,1 ou 0,25 s (à 8 × In)", "PR221DS (ABB Tmax T2)": "0,1 ou 0,25 s (à 8 × In)", "PR222DS/P – PR222DS/PD – PR223DS (ABB Tmax T4 / T5 / T6)": "0,05 à 0,5 s",
+  "Ekip LS/I (ABB Tmax XT2 / XT4)": "0,1 ou 0,2 s", "Ekip LSI / LSIG (ABB Tmax XT2 / XT4)": "0,05 à 0,4 s", "PR111/P (ABB SACE Emax)": "0,05 / 0,1 / 0,25 / 0,5 s",
+};
+// Réglages à afficher dans l'étude de courbes selon l'unité de déclenchement (null = générique : tous les champs).
+function reglagesAffichesDeclencheur(nom, In) {
+  const d = nom && DECLENCHEURS_SCHNEIDER[nom];
+  if (!d) return null;
+  const cr = d.courtRetard || null, abb = d.marque === "ABB" && d.refX === 3;
+  const fr = (x) => String(x).replace(".", ",");
+  const crans = !cr || cr.fixe || cr.modele ? null : cr.table === "str53" ? [[0.1, "cran 1"], [0.2, "cran 2"], [0.3, "cran 3"], [0.4, "cran 4"]]
+    : cr.table === "str68" ? [0.1, 0.2, 0.3, 0.4].map((v) => [v, fr(v) + " s"]) : [0, 0.1, 0.2, 0.3, 0.4].map((v) => [v, fr(v) + " s"]);
+  const iiFixe = d.instantane && d.instantane.parCalibre ? (iiSchneider(d, numCourbe(In)) || null) : null;
+  return {
+    sansLong: !!d.sansLongRetard,
+    trFixe: d.sansLongRetard ? null : d.tr6Fixe ? `tr fixe : ${fr(d.tr6Fixe)} s à ${fr(d.refX || 6)} × Ir` : null,
+    trLibelle: abb ? "t1 (s) à 3 × I1" : d.trImpose ? `tr (s) à ${fr(d.refX || 6)} × Ir` : "tr (s)",
+    trX: !d.sansLongRetard && !d.tr6Fixe && !d.trImpose,
+    court: !!cr, isdBase: cr && cr.baseIm === "In" ? "In" : "Ir",
+    tsdFixe: cr && cr.fixe ? (cr.fixe.non ? `fixe : ${Math.round(cr.fixe.non * 1000)} à ${Math.round(cr.fixe.max * 1000)} ms` : `fixe : ≤ ${Math.round(cr.fixe.max * 1000)} ms`) : null,
+    crans, plageTsd: PLAGES_TSD_DECLENCHEUR[nom] || null,
+    i2t: !!(cr && cr.i2t && !cr.fixe), i2tToujours: !!(cr && cr.i2tToujours),
+    ii: !!d.instantane, iiFixe: d.instantane && d.instantane.parCalibre ? (iiFixe ? `Ii fixe : ${iiFixe.toLocaleString("fr-FR")} A` : "Ii fixe selon le calibre (saisir In)") : null,
+    texte: d.texteLong || null, source: d.source || null,
+  };
+}
 // Entrée de la bibliothèque correspondant à la « Marque » et à la « Référence de l'unité de déclenchement » déjà saisies dans
 // l'identification (aucun champ supplémentaire à remplir) ; null si la référence n'est pas documentée → courbe générique.
 // Non couverts : Micrologic 3.0 (instantané seul), moteur (M), 2.3 G, STR43ME et autres STR des Compact NS, thermiques-magnétiques, Ekip Touch hors Emax 2 (le modèle doit indiquer Emax 2), Tmax XT5 à XT7.
@@ -22225,14 +22255,34 @@ function EtudeCourbesEditeur({ etude, etudes, setEtudes, sites, maj, onRetour, o
               {champ("Déclencheur", <Select value={p.declencheur || ""} disabled={lie} onChange={(e) => setB("declencheur", e.target.value)}><option value="">{NOM_DECL_GENERIQUE}</option>{Object.keys(DECLENCHEURS_SCHNEIDER).map((k) => <option key={k} value={k}>{k}</option>)}</Select>)}
               {champ("In (A)", inp(p.In, (v) => setB("In", v), { num: true, dis: lie }))}
               {champ("Ir (× In)", inp(p.kIr, (v) => setB("kIr", v), { num: true, dis: lie }))}
-              {champ("tr (s)", inp(p.tr, (v) => setB("tr", v), { num: true, dis: lie }))}
-              {champ("tr défini à (× Ir)", inp(p.trX, (v) => setB("trX", v), { num: true, dis: lie, ph: "6" }))}
-              {champ("Isd (multiple)", <div style={{ display: "flex", gap: 4 }}>{inp(p.isd, (v) => setB("isd", v), { num: true, dis: lie })}<Select value={p.isdBase || "Ir"} disabled={lie} onChange={(e) => setB("isdBase", e.target.value)} style={{ width: 70 }}><option value="Ir">× Ir</option><option value="In">× In</option></Select></div>)}
-              {champ("tsd (s)", inp(p.tsd, (v) => setB("tsd", v), { num: true, dis: lie }))}
-              {champ("I²t", <Select value={p.i2t || "OFF"} disabled={lie} onChange={(e) => setB("i2t", e.target.value)}><option>OFF</option><option>ON</option></Select>)}
-              {champ("Ii (× In)", inp(p.ii, (v) => setB("ii", v), { num: true, dis: lie }))}
-              {champ("Fonctions actives", <div style={{ display: "flex", gap: 12, fontSize: 12, paddingTop: 6, flexWrap: "wrap", whiteSpace: "nowrap" }}><label><input type="checkbox" checked={p.crOn !== false} disabled={lie} onChange={(e) => setB("crOn", e.target.checked)} /> court retard</label><label><input type="checkbox" checked={p.iiOn !== false} disabled={lie} onChange={(e) => setB("iiOn", e.target.checked)} /> instantané</label></div>)}
+              {(() => {
+                // Champs de réglage selon l'unité de déclenchement choisie (générique : tous les champs)
+                const R = reglagesAffichesDeclencheur(p.declencheur, p.In);
+                const fixe = (label, texte) => champ(label, <div style={{ fontSize: 12, color: "#3E4A5C", padding: "7px 2px", lineHeight: 1.3 }}>{texte}</div>);
+                if (!R) return <>
+                  {champ("tr (s)", inp(p.tr, (v) => setB("tr", v), { num: true, dis: lie }))}
+                  {champ("tr défini à (× Ir)", inp(p.trX, (v) => setB("trX", v), { num: true, dis: lie, ph: "6" }))}
+                  {champ("Isd (multiple)", <div style={{ display: "flex", gap: 4 }}>{inp(p.isd, (v) => setB("isd", v), { num: true, dis: lie })}<Select value={p.isdBase || "Ir"} disabled={lie} onChange={(e) => setB("isdBase", e.target.value)} style={{ width: 70 }}><option value="Ir">× Ir</option><option value="In">× In</option></Select></div>)}
+                  {champ("tsd (s)", inp(p.tsd, (v) => setB("tsd", v), { num: true, dis: lie }))}
+                  {champ("I²t", <Select value={p.i2t || "OFF"} disabled={lie} onChange={(e) => setB("i2t", e.target.value)}><option>OFF</option><option>ON</option></Select>)}
+                  {champ("Ii (× In)", inp(p.ii, (v) => setB("ii", v), { num: true, dis: lie }))}
+                </>;
+                const tsdN = numCourbe(p.tsd), tsdV = tsdN === null ? "" : tsdN >= 1 && R.crans && R.crans.length === 4 && R.crans[0][1] === "cran 1" ? tsdN / 10 : tsdN;
+                const cran = R.crans ? R.crans.find(([v]) => tsdV !== "" && Math.abs(v - tsdV) < 1e-6) : null;
+                return <>
+                  {R.sansLong ? null : R.trFixe ? fixe("Long retard", R.trFixe) : champ(R.trLibelle, inp(p.tr, (v) => setB("tr", v), { num: true, dis: lie }))}
+                  {R.trX && champ("tr défini à (× Ir)", inp(p.trX, (v) => setB("trX", v), { num: true, dis: lie, ph: "6" }))}
+                  {R.court && champ(`Isd (× ${R.isdBase})`, inp(p.isd, (v) => setB("isd", v), { num: true, dis: lie }))}
+                  {R.court && (R.tsdFixe ? fixe("tsd", R.tsdFixe)
+                    : R.crans ? champ(R.crans[0][1] === "cran 1" ? "tsd (cran)" : "tsd (s)", <Select value={cran ? String(cran[0]) : ""} disabled={lie} onChange={(e) => setB("tsd", e.target.value)}><option value="">—</option>{R.crans.map(([v, l]) => <option key={v} value={String(v)}>{l}</option>)}</Select>)
+                    : champ("tsd (s)", inp(p.tsd, (v) => setB("tsd", v), { num: true, dis: lie, ph: R.plageTsd || "" })))}
+                  {R.court && (R.i2tToujours ? fixe("I²t", "toujours en I²t") : R.i2t ? champ("I²t", <Select value={p.i2t || "OFF"} disabled={lie} onChange={(e) => setB("i2t", e.target.value)}><option>OFF</option><option>ON</option></Select>) : null)}
+                  {R.ii && (R.iiFixe ? fixe("Instantané", R.iiFixe) : champ("Ii (× In)", inp(p.ii, (v) => setB("ii", v), { num: true, dis: lie })))}
+                </>;
+              })()}
+              {champ("Fonctions actives", <div style={{ display: "flex", gap: 12, fontSize: 12, paddingTop: 6, flexWrap: "wrap", whiteSpace: "nowrap" }}>{(!reglagesAffichesDeclencheur(p.declencheur, p.In) || reglagesAffichesDeclencheur(p.declencheur, p.In).court) && <label><input type="checkbox" checked={p.crOn !== false} disabled={lie} onChange={(e) => setB("crOn", e.target.checked)} /> court retard</label>}<label><input type="checkbox" checked={p.iiOn !== false} disabled={lie} onChange={(e) => setB("iiOn", e.target.checked)} /> instantané</label></div>)}
             </div>
+            {reglagesAffichesDeclencheur(p.declencheur, p.In) && reglagesAffichesDeclencheur(p.declencheur, p.In).texte && <div style={{ fontSize: 11.5, color: "#5B6B7D", lineHeight: 1.5, marginTop: 8 }}>{reglagesAffichesDeclencheur(p.declencheur, p.In).texte}{reglagesAffichesDeclencheur(p.declencheur, p.In).plageTsd ? ` Temporisation de court retard : ${reglagesAffichesDeclencheur(p.declencheur, p.In).plageTsd}.` : ""}</div>}
             {!m && <div style={{ fontSize: 12, color: "#B5730A", marginTop: 8 }}>Renseignez au moins In et Ir pour tracer la courbe.</div>}
             <details style={{ marginTop: 10 }}>
               <summary style={{ cursor: "pointer", fontSize: 12.5, fontWeight: 600, color: BRAND.blue }}>Tolérances (notice) — {p.declencheur ? "valeurs de la bibliothèque" : "valeurs génériques"}{Object.values(b.forces || {}).some((x) => x !== "") ? ", certaines forcées" : ""}</summary>
