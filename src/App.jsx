@@ -17555,7 +17555,11 @@ function BRKReglagePanel({ eq, update, custom, onAddCustom, onChangeCustom, onRe
   const n = (v) => { const x = parseFloat(v); return isNaN(x) ? 0 : x; };
 
   const Ir = n(sl.inominal) * n(sl.k1) * n(sl.k2);
-  const Im = (cc.im_fonction_de === "In" ? n(sl.inominal) : Ir) * n(cc.k);
+  const dRegl = declencheurSchneider(eq);
+  // Réglages affichés selon l'unité de déclenchement reconnue (null : tous les champs)
+  const R = dRegl ? reglagesAffichesDeclencheur(dRegl.nom, sl.inominal) : null;
+  const Im = ((R && R.court && R.isdBase === "In") || cc.im_fonction_de === "In" ? n(sl.inominal) : Ir) * n(cc.k);
+  const Texte = ({ label, texte }) => <MiniField label={label}><span style={{ fontSize: 12, color: "#0A5DA8", fontWeight: 600, padding: "5px 2px", whiteSpace: "normal" }}>{texte}</span></MiniField>;
 
   const tSL = tests.test_surcharge_longue.fields;
   const tCC = tests.test_cc_temporise.fields;
@@ -17566,7 +17570,7 @@ function BRKReglagePanel({ eq, update, custom, onAddCustom, onChangeCustom, onRe
   const valiseIS_SL = Math.round(Ir * testASL);
   const valiseSTR_CC = Math.round(n(sl.k1) * n(sl.k2) * testACC * n(cc.k) * 100);
   const valiseIS_CC = Math.round(Ir * n(cc.k) * testACC);
-  const valiseIS_Inst = Math.round(n(inst.ii) * 1000 * 1.3);
+  const valiseIS_Inst = Math.round((n(inst.ii) * 1000 || (declencheurSchneider(eq) && iiSchneider(declencheurSchneider(eq), n(sl.inominal))) || 0) * 1.3); // Ii fixe selon le calibre si non saisi
   const evCC = evaluationEssaiCourtRetard(eq); // temps attendu au court retard selon le mode I²t de l'essai
   const evSL = evaluationEssaiSurchargeLongue(eq); // temps maximal attendu à la surcharge longue (constructeur ou saisi)
   const evIn = evaluationEssaiInstantane(eq); // temps maximal de coupure à l'instantané
@@ -17588,22 +17592,36 @@ function BRKReglagePanel({ eq, update, custom, onAddCustom, onChangeCustom, onRe
             <MiniInput label="K1" value={sl.k1} onChange={(v) => setR("surcharge_longue", "k1", v)} />
             <MiniInput label="K2" value={sl.k2} onChange={(v) => setR("surcharge_longue", "k2", v)} />
             <MiniInputUnit label="Ineutre" value={sl.ineutre} unit={sl.ineutreUnite || "A"} baseUnit="A" onValueChange={(v) => setR("surcharge_longue", "ineutre", v)} onUnitChange={(u) => setR("surcharge_longue", "ineutreUnite", u)} />
-            <MiniSelect label="tr" options={LISTE_TR_MODE} value={sl.tr_mode} onChange={(v) => setR("surcharge_longue", "tr_mode", v)} />
-            <MiniInput label="tr" unit="s" value={sl.tr} onChange={(v) => setR("surcharge_longue", "tr", v)} />
-            <MiniCombo label="à (x Ir)" options={LISTE_TR_CLASSE} value={sl.tr_classe} onChange={(v) => setR("surcharge_longue", "tr_classe", v)} listId="brk-tr-classe" />
+            {!R ? <>
+              <MiniSelect label="tr" options={LISTE_TR_MODE} value={sl.tr_mode} onChange={(v) => setR("surcharge_longue", "tr_mode", v)} />
+              <MiniInput label="tr" unit="s" value={sl.tr} onChange={(v) => setR("surcharge_longue", "tr", v)} />
+              <MiniCombo label="à (x Ir)" options={LISTE_TR_CLASSE} value={sl.tr_classe} onChange={(v) => setR("surcharge_longue", "tr_classe", v)} listId="brk-tr-classe" />
+            </> : R.sansLong ? <Texte label="" texte="pas de protection long retard" /> : R.trFixe ? <Texte label="" texte={R.trFixe} /> : <>
+              <MiniInput label={R.trLibelle.replace(" (s)", "")} unit="s" value={sl.tr} onChange={(v) => setR("surcharge_longue", "tr", v)} />
+              {R.trX && <MiniCombo label="à (x Ir)" options={LISTE_TR_CLASSE} value={sl.tr_classe} onChange={(v) => setR("surcharge_longue", "tr_classe", v)} listId="brk-tr-classe" />}
+            </>}
             <MiniComputed label="Ir (calculé)" unit="A" value={Ir || null} />
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "8px 0", borderBottom: "1px solid #E2E6EB" }}>
+          {(!R || R.court) && <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "8px 0", borderBottom: "1px solid #E2E6EB" }}>
             <span style={{ fontSize: 12.5, color: "#3E4A5C", flex: "1 1 160px" }}>Court-circuit temporisé</span>
-            <MiniSelect label="Im fonction de" options={["Ir", "In"]} value={cc.im_fonction_de || "Ir"} onChange={(v) => setR("cc_temporise", "im_fonction_de", v)} />
+            {R ? <Texte label="Im fonction de" texte={R.isdBase} /> : <MiniSelect label="Im fonction de" options={["Ir", "In"]} value={cc.im_fonction_de || "Ir"} onChange={(v) => setR("cc_temporise", "im_fonction_de", v)} />}
             <MiniInput label="K" value={cc.k} onChange={(v) => setR("cc_temporise", "k", v)} />
-            <MiniInput label="tsd" unit="ms" value={cc.tsd} onChange={(v) => setR("cc_temporise", "tsd", v)} />
-            <MiniSelect label="I²t" options={["ON", "OFF"]} value={cc.i2t} onChange={(v) => setR("cc_temporise", "i2t", v)} />
+            {!R ? <MiniInput label="tsd" unit="ms" value={cc.tsd} onChange={(v) => setR("cc_temporise", "tsd", v)} />
+              : R.tsdFixe ? <Texte label="tsd" texte={R.tsdFixe} />
+              : R.crans ? (() => {
+                const ms = numOf(cc.tsd), opts = R.crans.map(([v, l]) => [String(Math.round(v * 1000)), l.endsWith(" s") ? `${Math.round(v * 1000)} ms` : l]);
+                const sel = ms === null ? "" : (opts.find(([v]) => Math.abs(Number(v) - ms) < 0.5) || [""])[0];
+                return <MiniField label="tsd"><select value={sel} onChange={(e) => setR("cc_temporise", "tsd", e.target.value)} style={{ ...inputStyle, width: 96, padding: "5px 6px", fontSize: 12 }}><option value="">—</option>{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></MiniField>;
+              })()
+              : <><MiniInput label="tsd" unit="ms" value={cc.tsd} onChange={(v) => setR("cc_temporise", "tsd", v)} />{R.plageTsd && <span style={{ fontSize: 11, color: "#8B96A3" }}>plage {R.plageTsd}</span>}</>}
+            {!R ? <MiniSelect label="I²t" options={["ON", "OFF"]} value={cc.i2t} onChange={(v) => setR("cc_temporise", "i2t", v)} />
+              : R.i2tToujours ? <Texte label="I²t" texte="toujours en I²t" />
+              : R.i2t ? <MiniSelect label="I²t" options={["ON", "OFF"]} value={cc.i2t} onChange={(v) => setR("cc_temporise", "i2t", v)} /> : null}
             <MiniComputed label="Im (calculé)" unit="A" value={Im || null} />
-          </div>
+          </div>}
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "8px 0", borderBottom: "1px solid #E2E6EB" }}>
             <span style={{ fontSize: 12.5, color: "#3E4A5C", flex: "1 1 160px" }}>Instantané</span>
-            <MiniInputUnit label="Ii" value={inst.ii} unit={inst.iiUnite || "kA"} baseUnit="kA" onValueChange={(v) => setR("instantane", "ii", v)} onUnitChange={(u) => setR("instantane", "iiUnite", u)} />
+            {R && R.iiFixe ? <Texte label="" texte={R.iiFixe} /> : <MiniInputUnit label="Ii" value={inst.ii} unit={inst.iiUnite || "kA"} baseUnit="kA" onValueChange={(v) => setR("instantane", "ii", v)} onUnitChange={(u) => setR("instantane", "iiUnite", u)} />}
             {seuilInst && <div style={{ flex: "1 1 100%", fontSize: 11.5, color: "#5B6B7D", lineHeight: 1.5 }}>{seuilInst.texte} Valeur de la documentation constructeur, à confirmer sur l'appareil.</div>}
             {reglagesETU && <div style={{ flex: "1 1 100%", fontSize: 11.5, color: "#5B6B7D", lineHeight: 1.5 }}>{reglagesETU.marque} {reglagesETU.nom} — plages de réglage de la notice {reglagesETU.source} : {reglagesETU.texte} La notice ne donne pas de tolérances chiffrées : limites génériques de l'app.</div>}
           </div>
@@ -17634,7 +17652,7 @@ function BRKReglagePanel({ eq, update, custom, onAddCustom, onChangeCustom, onRe
       <Card style={{ marginBottom: 14 }}>
         <SectionTitle>Tests du disjoncteur</SectionTitle>
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "8px 0", borderBottom: "1px solid #E2E6EB" }}>
+          {!(R && R.sansLong) && <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "8px 0", borderBottom: "1px solid #E2E6EB" }}>
             <span style={{ fontSize: 12.5, color: "#3E4A5C", flex: "1 1 160px" }}>Surcharge longue</span>
             <MiniInput label="Test à" unit="x Ir" value={tSL.test_a} onChange={(v) => setT("test_surcharge_longue", "test_a", v)} />
             <MiniInput label="Tr max attendu" unit="s" value={tSL.tr_max} onChange={(v) => setT("test_surcharge_longue", "tr_max", v)} />
@@ -17644,8 +17662,8 @@ function BRKReglagePanel({ eq, update, custom, onAddCustom, onChangeCustom, onRe
             <MiniInput label="Déclenchement" unit="s" value={tSL.declenchement} onChange={(v) => setT("test_surcharge_longue", "declenchement", v)} />
             <EtatRapide value={tests.test_surcharge_longue.etat} onChange={(__v) => setTEtat("test_surcharge_longue", __v)} />
             <BadgeAuto k="test_surcharge_longue" />
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "8px 0", borderBottom: "1px solid #E2E6EB" }}>
+          </div>}
+          {(!R || R.court) && <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "8px 0", borderBottom: "1px solid #E2E6EB" }}>
             <span style={{ fontSize: 12.5, color: "#3E4A5C", flex: "1 1 160px" }}>Court-circuit temporisé</span>
             <MiniInput label="Test à" unit="x Im" value={tCC.test_a} onChange={(v) => setT("test_cc_temporise", "test_a", v)} />
             <MiniComputed label="Valise STR" unit="mA" value={valiseSTR_CC} />
@@ -17657,7 +17675,7 @@ function BRKReglagePanel({ eq, update, custom, onAddCustom, onChangeCustom, onRe
             <MiniInput label="Décl. à T réglé" unit="ms" value={tCC.declenchement_treg} onChange={(v) => setT("test_cc_temporise", "declenchement_treg", v)} />
             <EtatRapide value={tests.test_cc_temporise.etat} onChange={(__v) => setTEtat("test_cc_temporise", __v)} />
             <BadgeAuto k="test_cc_temporise" />
-          </div>
+          </div>}
           {estMTZ && (
             <div style={{ fontSize: 11.5, color: "#7A4B00", background: "rgba(255,192,46,0.16)", borderRadius: 6, lineHeight: 1.5, padding: "7px 10px" }}>
               Avant les essais sur un Masterpact MTZ : vérifier que le mode de maintenance <b>ERMS</b> n'est pas actif — il applique des seuils de protection réduits et fausse les temps mesurés. La <b>mémoire thermique</b> raccourcit aussi le temps de surcharge longue en cas de refermeture rapide.
