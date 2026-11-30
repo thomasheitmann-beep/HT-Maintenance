@@ -2837,11 +2837,11 @@ function tempsManoeuvreHorsTolerance(eq) {
 function rapportTransformationHorsTolerance(eq) {
   if (eq.type !== "Transformateur") return false;
   const rTheo = calcRapportTheoriqueTransfo(eq);
-  if (rTheo === null) return false;
-  const tol = calcToleranceRapportTransfo(rTheo);
-  const f = eq.controles.rapport_transformation && eq.controles.rapport_transformation.rapport_par_phase && eq.controles.rapport_transformation.rapport_par_phase.fields;
-  if (!f || !tol) return false;
-  return ["l1", "l2", "l3"].some((k) => { const v = numOf(f[k]); return v !== null && (v < tol.min || v > tol.max); });
+  const tol = rTheo === null ? null : calcToleranceRapportTransfo(rTheo);
+  const rt = eq.controles.rapport_transformation || {};
+  const hors = (f, t) => !!(f && t) && ["l1", "l2", "l3"].some((k) => { const v = numOf(f[k]); return v !== null && (v < t.min || v > t.max); });
+  const r2 = calcRapportTheoriqueTransfo2(eq);
+  return hors(rt.rapport_par_phase && rt.rapport_par_phase.fields, tol) || (r2 !== null && hors(rt.rapport_par_phase_secondaire2 && rt.rapport_par_phase_secondaire2.fields, calcToleranceRapportTransfo(r2)));
 }
 // Vrai si au moins un gradin de l'équipement a un courant mesuré hors tolérance (±10 % du courant
 // théorique) — utilisé pour rappeler au technicien de bien répercuter l'anomalie dans l'état final.
@@ -3560,6 +3560,16 @@ function calcRapportTheoriqueTransfo(eq) {
   const usPhase = us / facteur((couplage[1] || "y").toUpperCase());
   if (!usPhase) return null;
   return Math.round((upPhase / usPhase) * 1000) / 1000;
+}
+// Secondaire 2 (transformateur à deux enroulements secondaires) : même principe, avec la tension secondaire 2 et le couplage BT2.
+function calcRapportTheoriqueTransfo2(eq) {
+  const id = eq.identification || {};
+  const cp = couplageTransfo(eq);
+  if (!cp || !cp.deux || !cp.bt2) return null;
+  const up = numOf(id.tensionPrimaire), us = numOf(id.tensionSecondaire2);
+  if (up === null || us === null || !us) return null;
+  const facteur = (lettre) => (String(lettre).toUpperCase() === "D" ? 1 : Math.sqrt(3));
+  return Math.round(((up * 1000) / facteur(cp.hta) / (us / facteur(cp.bt2.bt))) * 1000) / 1000;
 }
 // Tolérance CEI 60076-1 : ±0,5 % du rapport déclaré (prise principale).
 function calcToleranceRapportTransfo(rapportTheorique) {
@@ -11186,6 +11196,13 @@ function SchemaOnduleur({ eq, update, eqsSite = null }) {
 }
 function RapportTheoriqueCalcule({ eq }) {
   const r = calcRapportTheoriqueTransfo(eq);
+  const deux = (eq.identification || {}).deuxEnroulementsSecondaires === "Oui";
+  const r2 = deux ? calcRapportTheoriqueTransfo2(eq) : null, tol2 = r2 !== null ? calcToleranceRapportTransfo(r2) : null;
+  const cp = deux ? couplageTransfo(eq) : null;
+  const manquants2 = deux && r2 === null ? [!eq.identification.tensionPrimaire && "Tension primaire", !eq.identification.tensionSecondaire2 && "Tension secondaire 2", !(cp && cp.bt2) && "Couplage secondaire 2"].filter(Boolean) : [];
+  const ligne2 = !deux ? null : r2 !== null
+    ? <div style={{ fontSize: 12.5, color: "#5B6B7D", marginTop: 4 }}>Secondaire 2 — rapport théorique calculé (tensions + couplage {cp.texte} / {cp.bt2.texte}) : <b style={{ color: "#1A1F26" }}>{r2}</b>{tol2 && <span> — tolérance CEI 60076-1 (±0,5 %) : {tol2.min} – {tol2.max}</span>}</div>
+    : <div style={{ fontSize: 12.5, color: "#8A5A0A", marginTop: 4 }}>⚠ Secondaire 2 : rapport théorique non calculable — renseignez {manquants2.length ? manquants2.join(", ") : "les informations manquantes"} dans l'identification.</div>;
   if (r === null) {
     const manquants = [];
     if (!eq.identification.tensionPrimaire) manquants.push("Tension primaire");
@@ -11196,6 +11213,7 @@ function RapportTheoriqueCalcule({ eq }) {
         <div style={{ fontSize: 12.5, color: "#8A5A0A" }}>
           ⚠ Rapport théorique non calculable — renseignez {manquants.length ? manquants.join(", ") : "les informations manquantes"} dans l'identification pour activer la coloration automatique des mesures ci-dessous.
         </div>
+        {ligne2}
       </Card>
     );
   }
@@ -11207,6 +11225,7 @@ function RapportTheoriqueCalcule({ eq }) {
         <b style={{ color: "#1A1F26" }}>{r}</b>
         {tol && <span> — tolérance CEI 60076-1 (±0,5 %) : {tol.min} – {tol.max}</span>}
       </div>
+      {ligne2}
     </Card>
   );
 }
@@ -18229,8 +18248,13 @@ function analyserAnomaliesEquipement(eq, contexte) {
   // Rapport de transformation (Transformateur) : mesuré vs théorique ±0,5 % CEI 60076-1 — tolérance
   // calculée au niveau de l'équipement (tension primaire/secondaire), fusionnée dans le constat de
   // l'item "Rapport de transformation" pour ne produire qu'une seule phrase.
-  let transfoMesures = [];
+  let transfoMesures = [], transfoMesures2 = [];
   if (eq.type === "Transformateur") {
+    const rTheo2 = calcRapportTheoriqueTransfo2(eq), tol2 = rTheo2 !== null ? calcToleranceRapportTransfo(rTheo2) : null;
+    const f2 = eq.controles.rapport_transformation?.rapport_par_phase_secondaire2?.fields;
+    if (tol2 && f2) [["L1", "l1"], ["L2", "l2"], ["L3", "l3"]].forEach(([nom, key]) => {
+      if (toleranceState(f2[key], tol2.min, tol2.max) === "bad") transfoMesures2.push({ nom, mesure: f2[key], unite: "", attendu: `${tol2.min}–${tol2.max}, ±0,5 % selon la CEI 60076-1` });
+    });
     const rTheo = calcRapportTheoriqueTransfo(eq);
     const tolRapport = rTheo !== null ? calcToleranceRapportTransfo(rTheo) : null;
     const fRapport = eq.controles.rapport_transformation?.rapport_par_phase?.fields;
@@ -18283,7 +18307,8 @@ function analyserAnomaliesEquipement(eq, contexte) {
       if (eq.type === "Disjoncteur BT" && sec.key === "tests_disjoncteur" && essaiHorsLimites[item.key]) return; // phrase détaillée ci-dessous
       const info = detailAnomalieItem(item, v);
       const estRapportParPhase = sec.key === "rapport_transformation" && item.key === "rapport_par_phase";
-      const mesures = estRapportParPhase ? [...info.mesures, ...transfoMesures] : info.mesures;
+      const estRapportParPhase2 = sec.key === "rapport_transformation" && item.key === "rapport_par_phase_secondaire2";
+      const mesures = estRapportParPhase ? [...info.mesures, ...transfoMesures] : estRapportParPhase2 ? [...info.mesures, ...transfoMesures2] : info.mesures;
       const aEtat = v.etat !== undefined && RANK_OF[v.etat] > 0;
       if (aEtat || mesures.length || info.avertissements.length) {
         let categorie = categorieParLibelle(item.label);
@@ -19998,6 +20023,8 @@ const EquipementCard = React.memo(function EquipementCard({ eq, update, remove, 
             if (sec.key === "rapport_transformation" && eq.type === "Transformateur") {
               const rTheo = calcRapportTheoriqueTransfo(eq);
               const tolRapport = calcToleranceRapportTransfo(rTheo);
+              const rTheo2 = calcRapportTheoriqueTransfo2(eq), tolRapport2 = rTheo2 !== null ? calcToleranceRapportTransfo(rTheo2) : null;
+              const tolOverrides = { ...(tolRapport ? { rapport_par_phase: tolRapport } : {}), ...(tolRapport2 ? { rapport_par_phase_secondaire2: tolRapport2 } : {}) };
               return (
                 <React.Fragment key={sec.key}>
                   <RapportTheoriqueCalcule eq={eq} />
@@ -20017,7 +20044,7 @@ const EquipementCard = React.memo(function EquipementCard({ eq, update, remove, 
                     onAddCustom={() => addCustomAction(sec.key)}
                     onChangeCustom={(id, patch) => changeCustomAction(sec.key, id, patch)}
                     onRemoveCustom={(id) => removeCustomAction(sec.key, id)}
-                    toleranceOverrides={tolRapport ? { rapport_par_phase: tolRapport } : undefined}
+                    toleranceOverrides={Object.keys(tolOverrides).length ? tolOverrides : undefined}
                   />
                 </React.Fragment>
               );
@@ -28273,18 +28300,22 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
     if (sec.key === "rapport_transformation" && eq.type === "Transformateur") {
       elements.push(docxHeading(sec.title));
       elements.push(docxNormeNote("Rapport de transformation et tolérance : CEI 60076-1. Résistance des enroulements, mesure hors tension à l'équilibre thermique, par phase : CEI 60076-1 / IEEE C57.12.90."));
-      const rTheo = calcRapportTheoriqueTransfo(eq);
+      const rTheo = calcRapportTheoriqueTransfo(eq), rTheo2 = calcRapportTheoriqueTransfo2(eq), cp2 = couplageTransfo(eq);
+      if (rTheo2 !== null) {
+        const t2 = calcToleranceRapportTransfo(rTheo2);
+        elements.push(new DOCX.Paragraph({ spacing: { after: 60 }, children: [new DOCX.TextRun({ text: `Secondaire 2 — rapport théorique calculé (tensions + couplage ${cp2.texte} / ${cp2.bt2.texte}) : ${rTheo2}${t2 ? ` — tolérance CEI 60076-1 (±0,5 %) : ${t2.min} – ${t2.max}` : ""}`, bold: true, size: 17, color: DOCX_DARK })] }));
+      }
       if (rTheo !== null) {
         const tolTheo = calcToleranceRapportTransfo(rTheo);
         elements.push(new DOCX.Paragraph({ spacing: { after: 60 }, children: [new DOCX.TextRun({ text: `Rapport théorique calculé (tensions + couplage ${eq.identification.couplage || "—"}) : ${rTheo}${tolTheo ? ` — tolérance CEI 60076-1 (±0,5 %) : ${tolTheo.min} – ${tolTheo.max}` : ""}`, bold: true, size: 17, color: DOCX_DARK })] }));
       }
       const rowsRT = sec.items.map((item) => {
         const value = eq.controles[sec.key][item.key] || { action: "", etat: "", fields: {} };
-        if (item.key === "rapport_par_phase" && rTheo !== null) {
+        if ((item.key === "rapport_par_phase" && rTheo !== null) || (item.key === "rapport_par_phase_secondaire2" && rTheo2 !== null)) {
           // Coloration comme à l'écran : L1/L2/L3 comparées à la tolérance théorique calculée
           // ci-dessus (dépend des tensions + couplage de l'équipement, pas d'un champ de l'item
           // lui-même) — printFieldParts ne peut pas la découvrir seul, injectée ici directement.
-          const tolTheoLigne = calcToleranceRapportTransfo(rTheo);
+          const tolTheoLigne = calcToleranceRapportTransfo(item.key === "rapport_par_phase_secondaire2" ? rTheo2 : rTheo);
           const f = value.fields || {};
           const parts = [
             f.l1 && { text: `L1 : ${f.l1}`, etat: tolTheoLigne ? docxColorerEtat(toleranceState(f.l1, tolTheoLigne.min, tolTheoLigne.max), value.etat) : null },
