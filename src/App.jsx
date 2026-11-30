@@ -1995,6 +1995,8 @@ const MARQUE_MATERIEL_INVERSEUR = {
   "GE Digital Energy": ["Sure Source"],
 };
 const LISTE_MATERIEL_INVERSEUR_OPTIONS = optionsModelesEquipement("Inverseur de source", optionsParMarque(MARQUE_MATERIEL_INVERSEUR, combineValues(MARQUE_MATERIEL_INVERSEUR)));
+// Couplage du second enroulement secondaire (notation CEI 60076-1 : lettre minuscule, n si neutre sorti, indice horaire).
+const LISTE_COUPLAGE_BT2 = ["d0", "d1", "d5", "d6", "d11", "y0", "yn0", "y1", "yn1", "y5", "yn5", "y6", "yn6", "y11", "yn11", "z5", "zn5", "z11", "zn11"];
 const LISTE_COUPLAGE_TDY = ["Yzn11", "Dyn11", "Dzn10", "Dzn6", "Yyn6", "Yzn5", "Dyn5", "Yyn0", "Yz11", "Yd11", "Dy11", "Dz10", "Dz6", "Yy6", "Dd6", "Yz5", "Yd5", "Dy5", "Yy0", "Dd0"];
 const OUI_NON_LIST = ["OUI", "NON"];
 const TENSION_ISOLEMENT = ["200", "500", "1000", "2500", "5000", "10000", "15000"];
@@ -2387,6 +2389,13 @@ function dessinerCleSchema(ctx, x, y, sr, cote = "gauche") {
 }
 const LISTE_SORTIE_CELLULE = ["Câble", "Jeu de barres aval (cellules suivantes)"];
 const LISTE_FONCTION_APPAREIL_BT = ["Arrivée", "Départ", "Couplage"];
+// Transformateur à deux enroulements secondaires : secondaire auquel l'appareil BT est raccordé (synoptique).
+const LISTE_SECONDAIRE_RACCORDE = ["BT1", "BT2"];
+function transfoDeuxSecondaires(eqs, repere) {
+  const k = String(repere || "").trim().toLowerCase();
+  const tr = k ? (eqs || []).find((e) => e.type === "Transformateur" && String(e.identification?.repere || "").trim().toLowerCase() === k) : null;
+  return !!(tr && tr.identification?.deuxEnroulementsSecondaires === "Oui");
+}
 const LISTE_PROTECTION_GRADINS = ["Fusibles", "Disjoncteurs"];
 // Schéma : nature exacte de l'appareil et position des sectionneurs / sectionneurs de terre (vide = selon le type de cellule).
 const LISTE_APPAREIL_MANOEUVRE = ["Interrupteur-sectionneur", "Interrupteur", "Sectionneur"];
@@ -4289,7 +4298,7 @@ function buildTransformateurSchema({ sec = false, classeIsolation = null, deuxSe
       { key: "puissance", label: "Puissance (KVA)", numeric: true }, { key: "tensionPrimaire", label: "Tension primaire (KV)", numeric: true },
       { key: "couplage", label: "Couplage", options: LISTE_COUPLAGE_TDY }, { key: "tensionSecondaire", label: "Tension secondaire (V)", numeric: true },
       { key: "deuxEnroulementsSecondaires", label: "Deux enroulements secondaires", options: ["Non", "Oui"] },
-      ...(deuxSecondaires ? [{ key: "tensionSecondaire2", label: "Tension secondaire 2 (V)", numeric: true }] : []),
+      ...(deuxSecondaires ? [{ key: "tensionSecondaire2", label: "Tension secondaire 2 (V)", numeric: true }, { key: "couplageSecondaire2", label: "Couplage secondaire 2", options: LISTE_COUPLAGE_BT2 }] : []),
       { key: "ucc", label: "Ucc (%)", numeric: true },
       { key: "typeTransformateur", label: "Type de transformateur (facultatif — distribution par défaut)", options: LISTE_TYPE_TRANSFORMATEUR },
       ...(!sec ? [{ key: "typeRefroidissement", label: "Type de refroidissement", options: LISTE_REFROIDISSEMENT_TRANSFO }] : []),
@@ -4536,6 +4545,7 @@ const SCHEMAS = {
       { key: "nomTGBT", label: "Nom du TGBT" }, { key: "utilisation", label: "Utilisation" },
       { key: "fonctionBT", label: "Fonction", options: LISTE_FONCTION_APPAREIL_BT }, { key: "sectionsCouplees", label: "Sections couplées (couplage) — ex. A / B" },
       { key: "transformateurAssocie", label: "Transformateur amont (repère, pour le contrôle du pouvoir de coupure)" },
+      { key: "secondaireRaccorde", label: "Secondaire raccordé (transformateur à deux secondaires)", options: LISTE_SECONDAIRE_RACCORDE },
       { key: "transfoManuel", label: "Transformateur saisi manuellement", options: ["Non", "Oui"] },
       { key: "transfoSnManuel", label: "Puissance du transformateur (kVA) — saisie manuelle", numeric: true },
       { key: "transfoU2Manuel", label: "Tension secondaire du transformateur (V) — saisie manuelle", numeric: true },
@@ -4920,6 +4930,7 @@ const SCHEMAS = {
       { key: "type", label: "Type", options: LISTE_TYPE_JDB }, { key: "marque", label: "Fabricant / Marque", options: LISTE_MARQUE_JDB },
       { key: "tensionAssignee", label: "Tension assignée (kV)", numeric: true }, { key: "courantAssigne", label: "Courant assigné (A)", numeric: true },
       { key: "transformateurAssocie", label: "Transformateur amont (repère, pour le contrôle du courant assigné — jeu de barre BT)" },
+      { key: "secondaireRaccorde", label: "Secondaire raccordé (transformateur à deux secondaires)", options: LISTE_SECONDAIRE_RACCORDE },
       { key: "transfoManuel", label: "Transformateur saisi manuellement", options: ["Non", "Oui"] },
       { key: "transfoSnManuel", label: "Puissance du transformateur (kVA) — saisie manuelle", numeric: true },
       { key: "transfoU2Manuel", label: "Tension secondaire du transformateur (V) — saisie manuelle", numeric: true },
@@ -12910,7 +12921,7 @@ function contextePlaqueComposant(libelle) {
   return `Plaque signalétique du composant « ${libelle} » : ne remplir que ce qui est lisible.`;
 }
 // Champs d'identification jamais lus sur une plaque (repère interne, liens vers d'autres équipements, choix d'app).
-const CHAMPS_IDENTIFICATION_HORS_PLAQUE = ["repere", "modulesTropic", "machinesParallele", "objectifParallele", "batteriesParallele", "voie2N", "onduleurSecours", "onduleursRaccordes", "bypassStatique", "bypassMaintenance", "transformateurAssocie", "transformateursParallele", "transfoNbParallele", "transfoManuel", "presenceRelais", "presenceTC", "transfoSnManuel", "transfoUccManuel"];
+const CHAMPS_IDENTIFICATION_HORS_PLAQUE = ["repere", "modulesTropic", "machinesParallele", "objectifParallele", "batteriesParallele", "voie2N", "onduleurSecours", "onduleursRaccordes", "bypassStatique", "bypassMaintenance", "transformateurAssocie", "transformateursParallele", "transfoNbParallele", "transfoManuel", "presenceRelais", "presenceTC", "transfoSnManuel", "transfoUccManuel", "secondaireRaccorde"];
 // ===== Pièces d'usure proposées d'après le modèle (historique des plans de maintenance 2024-2025) =====
 // Catalogue chargé à la demande (fichier séparé) : ventilateurs, condensateurs AC / DC relevés sur les mêmes marque / modèle / puissance.
 // Seules la marque et la référence constructeur sont reprises (jamais de code interne) ; le technicien choisit ce qu'il ajoute.
@@ -15812,10 +15823,27 @@ const CHECKLIST_ISOLEMENT_REMISE = [
 // ===== Schémas transformateur dessinés d'après le couplage (mesures d'isolement, fiche du rapport) =====
 // « Dyn11 » → { hta: "D", bt: "y", neutreBT: true, neutreHTA: false, indice: 11 } ; null si illisible.
 function lireCouplage(c) {
-  const m = String(c || "").trim().match(/^([DYZ])(N?)([dyz])(n?)\s*(\d{1,2})$/i);
+  // Notation à deux enroulements (Dyn11) ou à trois enroulements (Dyn11d0, Dyn11yn11) : le 3ᵉ enroulement est renvoyé dans bt2.
+  const m = String(c || "").trim().match(/^([DYZ])(N?)([dyz])(n?)\s*(\d{1,2})(?:\s*[\/,;+-]?\s*([dyz])(n?)\s*(\d{1,2}))?$/i);
   if (!m) return null;
-  return { hta: m[1].toUpperCase(), neutreHTA: !!m[2], bt: m[3].toLowerCase(), neutreBT: !!m[4], indice: Number(m[5]) % 12, texte: String(c).trim() };
+  const cp = { hta: m[1].toUpperCase(), neutreHTA: !!m[2], bt: m[3].toLowerCase(), neutreBT: !!m[4], indice: Number(m[5]) % 12, texte: `${m[1]}${m[2]}${m[3]}${m[4]}${m[5]}` };
+  if (m[6]) cp.bt2 = { bt: m[6].toLowerCase(), neutreBT: !!m[7], indice: Number(m[8]) % 12, texte: `${m[6]}${m[7]}${m[8]}`.toLowerCase() };
+  return cp;
 }
+// Couplage d'un transformateur, second secondaire compris (champ « Couplage secondaire 2 » ou notation à trois enroulements).
+function couplageTransfo(eq) {
+  const id = (eq && eq.identification) || {};
+  const cp = lireCouplage(id.couplage);
+  if (!cp) return null;
+  if (id.deuxEnroulementsSecondaires !== "Oui" && !cp.bt2) return cp;
+  cp.deux = true;
+  if (!cp.bt2) {
+    const m2 = String(id.couplageSecondaire2 || "").trim().match(/^([dyz])(n?)\s*(\d{1,2})$/i);
+    if (m2) cp.bt2 = { bt: m2[1].toLowerCase(), neutreBT: !!m2[2], indice: Number(m2[3]) % 12, texte: `${m2[1]}${m2[2]}${m2[3]}`.toLowerCase() };
+  }
+  return cp;
+}
+const texteCouplageTransfo = (cp) => (!cp ? "" : cp.deux ? `${cp.texte} / ${cp.bt2 ? cp.bt2.texte : "secondaire 2 non renseigné"}` : cp.texte);
 const NOM_ENROULEMENT = { D: "triangle", Y: "étoile", Z: "zigzag", d: "triangle", y: "étoile", z: "zigzag" };
 const COUL_ROLE_ISO = { "−": "#E67E22", "+": "#1A1F26", G: "#0A5DA8", terre: "#0A8754" };
 // Enroulements d'un côté. T = abscisse des bornes, dir = +1 (bornes à gauche) ou −1 (bornes à droite).
@@ -15860,61 +15888,101 @@ function dessinerEnroulements(ctx, { T, dir, type, neutre, noms, Y, yN }) {
 }
 // Dessin commun : cuve, enroulements HTA (gauche) et BT (droite). Renvoie la géométrie pour les raccordements.
 function dessinerTransfoCouplage(ctx, cp, { libBT = "BT", y0 = 70 } = {}) {
-  const Y = [y0 + 50, y0 + 120, y0 + 190], yN = y0 + 250;
+  const deux = !!cp.deux;
+  const Hc = deux ? 430 : 280;
+  const Y = deux ? [y0 + 120, y0 + 220, y0 + 320] : [y0 + 50, y0 + 120, y0 + 190], yN = deux ? y0 + 390 : y0 + 250;
+  const YB = deux ? [y0 + 55, y0 + 105, y0 + 155] : Y, yNB = deux ? y0 + 190 : yN;
+  const YB2 = [y0 + 260, y0 + 310, y0 + 360], yNB2 = y0 + 395;
   ctx.save();
   ctx.fillStyle = "#F5F7FA"; ctx.strokeStyle = "#8B96A3"; ctx.lineWidth = 1.2; ctx.setLineDash([6, 4]);
-  ctx.beginPath(); ctx.roundRect ? ctx.roundRect(135, y0, 490, 280, 12) : ctx.rect(135, y0, 490, 280); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
-  ctx.font = `11px ${SCHEMA_POLICE}`; ctx.fillStyle = "#8B96A3"; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.fillText("cuve / masse", 145, y0 + 272);
+  ctx.beginPath(); ctx.roundRect ? ctx.roundRect(135, y0, 490, Hc, 12) : ctx.rect(135, y0, 490, Hc); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+  ctx.font = `11px ${SCHEMA_POLICE}`; ctx.fillStyle = "#8B96A3"; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.fillText("cuve / masse", 145, y0 + Hc - 8);
   ctx.font = `bold 12.5px ${SCHEMA_POLICE}`; ctx.fillStyle = SCHEMA_SYMBOLE; ctx.textAlign = "center";
-  ctx.fillText(`HTA — ${NOM_ENROULEMENT[cp.hta]} (${cp.hta}${cp.neutreHTA ? "N" : ""})`, 245, y0 + 15);
-  ctx.fillText(`${libBT} — ${NOM_ENROULEMENT[cp.bt]} (${cp.bt}${cp.neutreBT ? "n" : ""})`, 515, y0 + 15);
+  ctx.fillText(`HTA — ${NOM_ENROULEMENT[cp.hta]} (${cp.hta}${cp.neutreHTA ? "N" : ""})`, 245, y0 + (deux ? 70 : 15));
+  ctx.fillText(`${deux ? "BT1" : libBT} — ${NOM_ENROULEMENT[cp.bt]} (${cp.bt}${cp.neutreBT ? "n" : ""})`, 515, y0 + 15);
+  if (deux) ctx.fillText(cp.bt2 ? `BT2 — ${NOM_ENROULEMENT[cp.bt2.bt]} (${cp.bt2.bt}${cp.bt2.neutreBT ? "n" : ""})` : "BT2 — couplage non renseigné", 515, y0 + 218);
   ctx.restore();
   dessinerEnroulements(ctx, { T: 150, dir: 1, type: cp.hta, neutre: cp.neutreHTA, noms: ["A", "B", "C", "N"], Y, yN });
-  dessinerEnroulements(ctx, { T: 610, dir: -1, type: cp.bt, neutre: cp.neutreBT, noms: ["a", "b", "c", "n"], Y, yN });
-  return { Y, yN, bas: y0 + 280 };
+  dessinerEnroulements(ctx, { T: 610, dir: -1, type: cp.bt, neutre: cp.neutreBT, noms: deux ? ["a1", "b1", "c1", "n1"] : ["a", "b", "c", "n"], Y: YB, yN: yNB });
+  if (deux) {
+    if (cp.bt2) dessinerEnroulements(ctx, { T: 610, dir: -1, type: cp.bt2.bt, neutre: cp.bt2.neutreBT, noms: ["a2", "b2", "c2", "n2"], Y: YB2, yN: yNB2 });
+    else {
+      // Couplage du secondaire 2 inconnu : bornes seules et enroulement figuré par un cadre.
+      ctx.save(); ctx.strokeStyle = SCHEMA_TRAIT; ctx.lineWidth = 2;
+      YB2.forEach((y) => { ctx.beginPath(); ctx.moveTo(610, y); ctx.lineTo(570, y); ctx.stroke(); });
+      ctx.setLineDash([5, 4]); ctx.strokeRect(450, YB2[0] - 18, 120, YB2[2] - YB2[0] + 36); ctx.setLineDash([]);
+      ctx.font = `11px ${SCHEMA_POLICE}`; ctx.fillStyle = "#8B96A3"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("couplage", 510, YB2[1] - 8); ctx.fillText("non renseigné", 510, YB2[1] + 8);
+      ctx.font = `bold 12px ${SCHEMA_POLICE}`; ctx.textBaseline = "bottom"; ctx.textAlign = "left";
+      YB2.forEach((y, k) => { ctx.fillStyle = "#FFFFFF"; ctx.beginPath(); ctx.arc(610, y, 4.5, 0, 2 * Math.PI); ctx.fill(); ctx.stroke(); ctx.fillStyle = SCHEMA_MARINE; ctx.fillText(["a2", "b2", "c2"][k], 614, y - 5); });
+      ctx.restore();
+    }
+  }
+  return { Y, yN, YB, yNB, YB2, yNB2, deux, bas: y0 + Hc };
 }
 // Schéma de branchement d'une mesure d'isolement (PNG) — null si couplage non renseigné / illisible.
 function genererSchemaIsolementTransfo(eq, cle) {
   if (typeof document === "undefined" || !document.createElement) return null;
-  const cp = lireCouplage(eq.identification && eq.identification.couplage);
+  const cp = couplageTransfo(eq);
   const m = MONTAGES_ISOLEMENT_TRANSFO[cle];
-  if (!cp || !m || cle === "bt_bt2") return null;
+  if (!cp || !m) return null;
+  if (!cp.deux && (cle === "bt2_terre" || cle === "hta_bt2" || cle === "bt_bt2")) return null;
   try {
-    const deux = deuxSecondairesTransfo(eq), surBT2 = cle === "bt2_terre" || cle === "hta_bt2";
-    const role = { HTA: m.c.HTA, BT: surBT2 ? m.c.BT2 : m.c.BT, Masse: m.c.Masse };
-    const W = 760, H = 480;
+    const deux = !!cp.deux;
+    const role = { HTA: m.c.HTA, BT: m.c.BT, BT2: deux ? m.c.BT2 : null, Masse: m.c.Masse };
+    const y0 = 70, B = y0 + (deux ? 430 : 280);
+    const W = 760, H = B + 130;
     const { canvas, ctx } = canevasSchema(W, H);
     ctx.font = `bold 15px ${SCHEMA_POLICE}`; ctx.fillStyle = SCHEMA_MARINE; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
-    ctx.fillText(`Isolement ${m.nom} · couplage ${cp.texte}`, 16, 26);
+    ctx.fillText(`Isolement ${m.nom} · couplage ${texteCouplageTransfo(cp)}`, 16, 26);
     ctx.font = `11.5px ${SCHEMA_POLICE}`; ctx.fillStyle = "#3E4A5C";
     const sous = texteMontageIsolement(cle, eq);
     ctx.fillText(sous.length > 120 ? sous.slice(0, 118) + "…" : sous, 16, 46);
-    const g = dessinerTransfoCouplage(ctx, cp, { libBT: deux ? (surBT2 ? "BT2" : "BT1") : "BT" });
-    const { Y, yN } = g;
-    const xE = 380, yE = 400; // prise de terre
-    const megDroite = role.BT === "−";
-    const MB = megDroite ? { x: 530, y: 372, w: 220, h: 56, moins: [720, 372], plus: [530, 390], garde: [530, 414] } : { x: 10, y: 372, w: 220, h: 56, moins: [40, 372], plus: [230, 390], garde: [230, 414] };
-    const trait = (pts, c, ep = 2.6, tir) => { ctx.save(); ctx.strokeStyle = c; ctx.lineWidth = ep; if (tir) ctx.setLineDash(tir); ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); pts.slice(1).forEach(([x, y]) => ctx.lineTo(x, y)); ctx.stroke(); ctx.restore(); };
+    const g = dessinerTransfoCouplage(ctx, cp, { y0 });
+    const xE = 380, yE = B + 50; // prise de terre
+    // Mégohmmètre à droite quand la borne − est sur un secondaire (sauf BT1–BT2 : le + descend aussi côté BT).
+    const megDroite = (role.BT === "−" || role.BT2 === "−") && role.BT !== "+" && role.BT2 !== "+";
+    const MB = megDroite ? { x: 530, y: B + 22, w: 220, h: 56, moins: [720, B + 22], plus: [530, B + 40], garde: [530, B + 64] } : { x: 10, y: B + 22, w: 220, h: 56, moins: [40, B + 22], plus: [230, B + 40], garde: [230, B + 64] };
+    const segs = []; // segments tracés par potentiel : croisements dessinés en saut (pas de liaison)
+    const trait = (pts, c, ep = 2.6, tir, net) => {
+      ctx.save(); ctx.strokeStyle = c; ctx.lineWidth = ep; if (tir) ctx.setLineDash(tir); ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); pts.slice(1).forEach(([x, y]) => ctx.lineTo(x, y)); ctx.stroke(); ctx.restore();
+      if (net) for (let k = 1; k < pts.length; k++) segs.push({ a: pts[k - 1], b: pts[k], c, ep, net });
+    };
     const pt = (x, y, c) => { ctx.save(); ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 2 * Math.PI); ctx.fill(); ctx.restore(); };
     // cuve → terre
-    trait([[xE, g.bas], [xE, yE]], COUL_ROLE_ISO.terre);
+    trait([[xE, g.bas], [xE, yE]], COUL_ROLE_ISO.terre, 2.6, null, "terre");
     ctx.save(); ctx.strokeStyle = SCHEMA_TRAIT; ctx.lineWidth = 2; ctx.beginPath(); [[14, 0], [9, 6], [4, 12]].forEach(([d, dy]) => { ctx.moveTo(xE - d, yE + dy); ctx.lineTo(xE + d, yE + dy); }); ctx.stroke(); ctx.restore();
     // court-circuit de chaque enroulement (barre extérieure)
-    const barre = (cote) => {
-      const r = role[cote]; if (!r) return;
-      const c = COUL_ROLE_ISO[r] || SCHEMA_TRAIT;
-      const T = cote === "HTA" ? 150 : 610, xb = cote === "HTA" ? 95 : 665;
-      const lignes = [...Y, ...((cote === "HTA" ? cp.neutreHTA && cp.hta !== "D" : cp.neutreBT && cp.bt !== "d") ? [yN] : [])];
-      lignes.forEach((y) => { trait([[T + (cote === "HTA" ? -5 : 5), y], [xb, y]], c); pt(xb, y, c); });
-      const yBas = Math.max(...lignes);
-      trait([[xb, Y[0]], [xb, yBas]], c, 3.5);
-      if (r === "terre") { trait([[xb, yBas], [xb, 385], [xE, 385]], c); pt(xE, 385, c); }
-      else if (r === "−") trait([[xb, yBas], [xb, 352], [MB.moins[0], 352], [MB.moins[0], MB.moins[1]]], c);
-      else if (r === "+") trait([[xb, yBas], [xb, 442], [MB.plus[0] + (megDroite ? -15 : 15), 442], [MB.plus[0] + (megDroite ? -15 : 15), MB.plus[1]], MB.plus], c);
+    const cotes = {
+      HTA: { T: 150, xb: 95, lignes: [...g.Y, ...(cp.neutreHTA && cp.hta !== "D" ? [g.yN] : [])], niv: { terre: megDroite ? B + 35 : B + 12, "−": B + 2, "+": B + 92 } },
+      BT: { T: 610, xb: deux ? 690 : 665, lignes: [...g.YB, ...(cp.neutreBT && cp.bt !== "d" ? [g.yNB] : [])], niv: { terre: deux ? B + 12 : B + 35, "−": B + 2, "+": B + 92 } },
+      ...(deux ? { BT2: { T: 610, xb: 665, lignes: [...g.YB2, ...(cp.bt2 && cp.bt2.neutreBT && cp.bt2.bt !== "d" ? [g.yNB2] : [])], niv: { terre: B + 12, "−": B + 2, "+": B + 92 } } } : {}),
     };
-    barre("HTA"); barre("BT");
-    if (role.Masse === "+") { trait([MB.plus, [xE, MB.plus[1]]], COUL_ROLE_ISO["+"]); pt(xE, MB.plus[1], COUL_ROLE_ISO["+"]); }
-    if (role.Masse === "G") { const xg = megDroite ? 430 : 330; trait([MB.garde, [xg, MB.garde[1]], [xg, g.bas]], COUL_ROLE_ISO.G, 2.4, [6, 4]); pt(xg, g.bas, COUL_ROLE_ISO.G); }
+    const barre = (cote) => {
+      const r = role[cote], k = cotes[cote]; if (!r || !k) return;
+      const c = COUL_ROLE_ISO[r] || SCHEMA_TRAIT, gauche = cote === "HTA";
+      k.lignes.forEach((y) => { trait([[k.T + (gauche ? -5 : 5), y], [k.xb, y]], c); pt(k.xb, y, c); });
+      const yHaut = Math.min(...k.lignes), yBas = Math.max(...k.lignes), yl = k.niv[r];
+      trait([[k.xb, yHaut], [k.xb, yBas]], c, 3.5);
+      if (r === "terre") { trait([[k.xb, yBas], [k.xb, yl], [xE, yl]], c, 2.6, null, r); pt(xE, yl, c); }
+      else if (r === "−") trait([[k.xb, yBas], [k.xb, yl], [MB.moins[0], yl], [MB.moins[0], MB.moins[1]]], c, 2.6, null, r);
+      else if (r === "+") trait([[k.xb, yBas], [k.xb, yl], [MB.plus[0] + (megDroite ? -15 : 15), yl], [MB.plus[0] + (megDroite ? -15 : 15), MB.plus[1]], MB.plus], c, 2.6, null, r);
+    };
+    barre("HTA"); barre("BT"); barre("BT2");
+    if (role.Masse === "+") { trait([MB.plus, [xE, MB.plus[1]]], COUL_ROLE_ISO["+"], 2.6, null, "+"); pt(xE, MB.plus[1], COUL_ROLE_ISO["+"]); }
+    if (role.Masse === "G") { const xg = megDroite ? 430 : 330; trait([MB.garde, [xg, MB.garde[1]], [xg, g.bas]], COUL_ROLE_ISO.G, 2.4, [6, 4], "G"); pt(xg, g.bas, COUL_ROLE_ISO.G); }
+    // Croisements entre potentiels différents : saut sur le trait horizontal.
+    const hz = segs.filter((q) => Math.abs(q.a[1] - q.b[1]) < 0.5 && Math.abs(q.a[0] - q.b[0]) > 0.5), vt = segs.filter((q) => Math.abs(q.a[0] - q.b[0]) < 0.5 && Math.abs(q.a[1] - q.b[1]) > 0.5);
+    hz.forEach((h) => vt.forEach((v) => {
+      if (h.net === v.net) return;
+      const x = v.a[0], y = h.a[1];
+      const [x1, x2] = [Math.min(h.a[0], h.b[0]), Math.max(h.a[0], h.b[0])], [y1, y2] = [Math.min(v.a[1], v.b[1]), Math.max(v.a[1], v.b[1])];
+      if (!(x > x1 + 4 && x < x2 - 4 && y > y1 + 4 && y < y2 - 4)) return;
+      ctx.save();
+      ctx.strokeStyle = "#FFFFFF"; ctx.lineWidth = h.ep + 3; ctx.beginPath(); ctx.moveTo(x - 8, y); ctx.lineTo(x + 8, y); ctx.stroke();
+      ctx.strokeStyle = v.c; ctx.lineWidth = v.ep; ctx.beginPath(); ctx.moveTo(x, y - 9); ctx.lineTo(x, y + 9); ctx.stroke();
+      ctx.strokeStyle = h.c; ctx.lineWidth = h.ep; ctx.beginPath(); ctx.arc(x, y, 7, Math.PI, 0); ctx.stroke();
+      ctx.restore();
+    }));
     // mégohmmètre
     ctx.save(); ctx.fillStyle = "#FFF4E6"; ctx.strokeStyle = "#E67E22"; ctx.lineWidth = 1.4;
     ctx.beginPath(); ctx.roundRect ? ctx.roundRect(MB.x, MB.y, MB.w, MB.h, 10) : ctx.rect(MB.x, MB.y, MB.w, MB.h); ctx.fill(); ctx.stroke();
@@ -15922,19 +15990,20 @@ function genererSchemaIsolementTransfo(eq, cle) {
     ctx.fillText("Mégohmmètre", MB.x + MB.w / 2, MB.y + 20);
     ctx.font = `11px ${SCHEMA_POLICE}`; ctx.fillStyle = "#5B6B7D";
     ctx.fillText("borne − : élément testé", MB.x + MB.w / 2, MB.y + 38);
-    [["−", MB.moins, role.HTA === "−" || role.BT === "−"], ["+", MB.plus, Object.values(role).includes("+")], ["G", MB.garde, role.Masse === "G"]].forEach(([n, [x, y], actif]) => {
+    [["−", MB.moins, Object.values(role).includes("−")], ["+", MB.plus, Object.values(role).includes("+")], ["G", MB.garde, role.Masse === "G"]].forEach(([n, [x, y], actif]) => {
       ctx.fillStyle = "#FFFFFF"; ctx.strokeStyle = actif ? COUL_ROLE_ISO[n] : "#B0B8C1"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 5, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
       ctx.fillStyle = actif ? COUL_ROLE_ISO[n] : "#B0B8C1"; ctx.font = `bold 11px ${SCHEMA_POLICE}`;
       const dx = y === MB.y ? 12 : megDroite ? 12 : -12; ctx.fillText(n, x + dx, y + (y === MB.y ? 12 : 0));
     });
     ctx.restore();
     // légende + consigne
+    const yL = B + 116;
     ctx.save(); ctx.font = `10.5px ${SCHEMA_POLICE}`; ctx.textBaseline = "middle"; ctx.textAlign = "left";
     let lx = 420;
     [["−", "tension d'essai"], ["+", "retour"], ["G", "garde"], ["terre", "à la terre"]].forEach(([k, t]) => {
-      trait([[lx, 466], [lx + 18, 466]], COUL_ROLE_ISO[k], 3, k === "G" ? [5, 3] : null); ctx.fillStyle = "#3E4A5C"; ctx.fillText(t, lx + 23, 466); lx += 30 + ctx.measureText(t).width + 12;
+      trait([[lx, yL], [lx + 18, yL]], COUL_ROLE_ISO[k], 3, k === "G" ? [5, 3] : null); ctx.fillStyle = "#3E4A5C"; ctx.fillText(t, lx + 23, yL); lx += 30 + ctx.measureText(t).width + 12;
     });
-    ctx.font = `bold 11px ${SCHEMA_POLICE}`; ctx.fillStyle = "#C0392B"; ctx.fillText("Après la mesure : décharger à la terre avant de toucher.", 16, 466);
+    ctx.font = `bold 11px ${SCHEMA_POLICE}`; ctx.fillStyle = "#C0392B"; ctx.fillText("Après la mesure : décharger à la terre avant de toucher.", 16, yL);
     ctx.restore();
     return canvas.toDataURL("image/png");
   } catch (e) { return null; }
@@ -16928,15 +16997,21 @@ function SchemaConversionSimple({ eq, eqsSite }) {
 // Schéma de couplage seul (enroulements + diagramme des tensions) pour la fiche du transformateur.
 function genererSchemaCouplageTransfo(eq) {
   if (typeof document === "undefined" || !document.createElement) return null;
-  const cp = lireCouplage(eq.identification && eq.identification.couplage);
+  const cp = couplageTransfo(eq);
   if (!cp) return null;
   try {
-    const W = 760, H = 380;
+    const deux = !!cp.deux;
+    const W = 760, H = deux ? 540 : 380;
     const { canvas, ctx } = canevasSchema(W, H);
     ctx.font = `bold 15px ${SCHEMA_POLICE}`; ctx.fillStyle = SCHEMA_MARINE; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
-    ctx.fillText(`Couplage ${cp.texte}`, 16, 26);
+    ctx.fillText(`Couplage ${texteCouplageTransfo(cp)}`, 16, 26);
     ctx.font = `11.5px ${SCHEMA_POLICE}`; ctx.fillStyle = "#3E4A5C";
-    ctx.fillText(`HTA en ${NOM_ENROULEMENT[cp.hta]}, BT en ${NOM_ENROULEMENT[cp.bt]}${cp.neutreBT ? " avec neutre sorti" : ""} — indice horaire ${cp.indice} : tension BT ${cp.indice === 0 ? "en phase avec la HTA" : cp.indice * 30 > 180 ? `en avance de ${360 - cp.indice * 30}° sur la HTA` : `en retard de ${cp.indice * 30}° sur la HTA`}.`, 16, 46);
+    const dephasage = (k) => (k === 0 ? "en phase avec la HTA" : k * 30 > 180 ? `en avance de ${360 - k * 30}° sur la HTA` : `en retard de ${k * 30}° sur la HTA`);
+    if (!deux) ctx.fillText(`HTA en ${NOM_ENROULEMENT[cp.hta]}, BT en ${NOM_ENROULEMENT[cp.bt]}${cp.neutreBT ? " avec neutre sorti" : ""} — indice horaire ${cp.indice} : tension BT ${dephasage(cp.indice)}.`, 16, 46);
+    else {
+      ctx.fillText(`HTA en ${NOM_ENROULEMENT[cp.hta]} · BT1 en ${NOM_ENROULEMENT[cp.bt]}${cp.neutreBT ? " avec neutre sorti" : ""} — indice horaire ${cp.indice} : tension BT1 ${dephasage(cp.indice)}.`, 16, 44);
+      ctx.fillText(cp.bt2 ? `BT2 en ${NOM_ENROULEMENT[cp.bt2.bt]}${cp.bt2.neutreBT ? " avec neutre sorti" : ""} — indice horaire ${cp.bt2.indice} : tension BT2 ${dephasage(cp.bt2.indice)}.` : "BT2 : couplage non renseigné (identification du transformateur).", 16, 60);
+    }
     dessinerTransfoCouplage(ctx, cp, { y0: 70 });
     // diagramme des tensions (horloge)
     const diag = (cx, cy, rayon, type, decal, noms, coul) => {
@@ -16949,13 +17024,17 @@ function genererSchemaCouplageTransfo(eq) {
       P.forEach(([x, y], k) => ctx.fillText(noms[k], cx + (x - cx) * 1.28, cy + (y - cy) * 1.28));
       ctx.restore();
     };
+    const horloges = deux ? [[690, 150], [690, 290], ...(cp.bt2 ? [[690, 430]] : [])] : [[690, 150], [690, 290]];
     ctx.save(); ctx.strokeStyle = "#D8DEE5"; ctx.lineWidth = 1;
-    [[690, 150], [690, 290]].forEach(([cx, cy]) => { ctx.beginPath(); ctx.arc(cx, cy, 50, 0, 2 * Math.PI); ctx.stroke(); for (let h = 0; h < 12; h++) { const a = ((h * 30 - 90) * Math.PI) / 180; ctx.beginPath(); ctx.moveTo(cx + 46 * Math.cos(a), cy + 46 * Math.sin(a)); ctx.lineTo(cx + 50 * Math.cos(a), cy + 50 * Math.sin(a)); ctx.stroke(); } });
+    horloges.forEach(([cx, cy]) => { ctx.beginPath(); ctx.arc(cx, cy, 50, 0, 2 * Math.PI); ctx.stroke(); for (let h = 0; h < 12; h++) { const a = ((h * 30 - 90) * Math.PI) / 180; ctx.beginPath(); ctx.moveTo(cx + 46 * Math.cos(a), cy + 46 * Math.sin(a)); ctx.lineTo(cx + 50 * Math.cos(a), cy + 50 * Math.sin(a)); ctx.stroke(); } });
     ctx.restore();
     diag(690, 150, 36, cp.hta, 0, ["A", "B", "C"], SCHEMA_SYMBOLE);
-    diag(690, 290, 36, cp.bt, cp.indice * 30, ["a", "b", "c"], "#C0392B");
+    diag(690, 290, 36, cp.bt, cp.indice * 30, deux ? ["a1", "b1", "c1"] : ["a", "b", "c"], "#C0392B");
+    if (deux && cp.bt2) diag(690, 430, 36, cp.bt2.bt, cp.bt2.indice * 30, ["a2", "b2", "c2"], "#0A5DA8");
     ctx.save(); ctx.font = `11px ${SCHEMA_POLICE}`; ctx.fillStyle = "#5B6B7D"; ctx.textAlign = "center";
-    ctx.fillText("HTA", 690, 90); ctx.fillText(`BT · ${cp.indice} h`, 690, 352); ctx.restore();
+    ctx.fillText("HTA", 690, 90); ctx.fillText(`${deux ? "BT1" : "BT"} · ${cp.indice} h`, 690, 352);
+    if (deux && cp.bt2) ctx.fillText(`BT2 · ${cp.bt2.indice} h`, 690, 492);
+    ctx.restore();
     return canvas.toDataURL("image/png");
   } catch (e) { return null; }
 }
@@ -16963,7 +17042,7 @@ function genererSchemaCouplageTransfo(eq) {
 // (HTA, BT (BT1/BT2), masse — borne du MIT520 ou liaison à la terre sur chaque élément).
 function SchemaMontageIsolement({ cle, eq }) {
   const m = MONTAGES_ISOLEMENT_TRANSFO[cle];
-  const img = useMemo(() => genererSchemaIsolementTransfo(eq, cle), [cle, eq.identification && eq.identification.couplage, eq.identification && eq.identification.deuxEnroulementsSecondaires]);
+  const img = useMemo(() => genererSchemaIsolementTransfo(eq, cle), [cle, eq.identification && eq.identification.couplage, eq.identification && eq.identification.deuxEnroulementsSecondaires, eq.identification && eq.identification.couplageSecondaire2]);
   if (!m) return null;
   if (img) return <img src={img} alt={`Schéma ${m.nom}`} style={{ width: "100%", height: "auto", display: "block", borderRadius: 8 }} />;
   const deux = deuxSecondairesTransfo(eq);
@@ -17251,7 +17330,7 @@ function AideIsolementTransfo({ eq, update, allSites = [], rapportDate = "" }) {
   const courbe = genererCourbeAbsorptionIsolement(eq);
   const [zoom, setZoom] = useState(null);
   const couplageEq = eq.identification && eq.identification.couplage;
-  const schemas = useMemo(() => itemsIsolementTransfo(eq).map((k) => ({ k, img: genererSchemaIsolementTransfo(eq, k) })).filter((x) => x.img), [couplageEq, eq.identification && eq.identification.deuxEnroulementsSecondaires]);
+  const schemas = useMemo(() => itemsIsolementTransfo(eq).map((k) => ({ k, img: genererSchemaIsolementTransfo(eq, k) })).filter((x) => x.img), [couplageEq, eq.identification && eq.identification.deuxEnroulementsSecondaires, eq.identification && eq.identification.couplageSecondaire2]);
   async function telechargerPlan() {
     setPlan(true);
     try { downloadBlob(await genererPlanIsolementTransfo(eq, precedent), `Plan_isolement_${morceauNomFichier(eq.identification?.repere || "transformateur")}_${todayISO()}.docx`); }
@@ -17271,7 +17350,7 @@ function AideIsolementTransfo({ eq, update, allSites = [], rapportDate = "" }) {
       )}
       {schemas.length > 0 ? (
         <div style={{ marginTop: 8 }}>
-          <div style={{ fontSize: 11.5, fontWeight: 700, color: "#5B6B7D", marginBottom: 4 }}>Schémas de branchement — couplage {couplageEq} <span style={{ fontWeight: 500, color: "#8B96A3" }}>(appuyer pour agrandir)</span></div>
+          <div style={{ fontSize: 11.5, fontWeight: 700, color: "#5B6B7D", marginBottom: 4 }}>Schémas de branchement — couplage {texteCouplageTransfo(couplageTransfo(eq)) || couplageEq} <span style={{ fontWeight: 500, color: "#8B96A3" }}>(appuyer pour agrandir)</span></div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             {schemas.map(({ k, img }) => (
               <button key={k} type="button" onClick={() => setZoom(zoom === k ? null : k)} style={{ flex: zoom === k ? "1 1 100%" : "1 1 200px", maxWidth: zoom === k ? 760 : 260, padding: 0, border: `1px solid ${zoom === k ? "#0A5DA8" : "#E2E6EB"}`, borderRadius: 8, background: "#fff", cursor: zoom === k ? "zoom-out" : "zoom-in", overflow: "hidden" }} title={MONTAGES_ISOLEMENT_TRANSFO[k].nom}>
@@ -17840,7 +17919,7 @@ function BRKReglagePanel({ eq, update, custom, onAddCustom, onChangeCustom, onRe
             <MiniInput label={D.tG} unit="ms" value={(reglage.protection_terre || {}).fields?.tg} onChange={(v) => setR("protection_terre", "tg", v)} />
             </>}
           </div>
-          {ccOff && iiOff && <div style={{ fontSize: 11.5, color: "#C0392B", fontWeight: 600, lineHeight: 1.5 }}>Court retard et instantané en OFF : aucune protection rapide contre les courts-circuits n'est réglée sur ce déclencheur (seule la surcharge longue agit). À vérifier avec l'exploitant.</div>}
+          {ccOff && iiOff && <div style={{ fontSize: 11.5, color: "#5E6B7A", lineHeight: 1.5 }}>Court retard et instantané en OFF : seule la surcharge longue est réglée.</div>}
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "8px 0", borderBottom: "1px solid #E2E6EB" }}>
             <span style={{ fontSize: 12.5, color: "#3E4A5C", flex: "1 1 160px" }}>Différentiel (Vigi) <span style={{ color: "#8B96A3", fontSize: 11 }}>— facultatif</span></span>
             <MiniInput label="IΔn" unit="A" value={(reglage.differentiel || {}).fields?.idn} onChange={(v) => setR("differentiel", "idn", v)} />
@@ -18310,7 +18389,7 @@ function analyserAnomaliesEquipement(eq, contexte) {
       }
     }
 
-    // Fonctions réglées en OFF : mention au rapport, essai au réglage provisoire et remise en OFF.
+    // Fonctions réglées en OFF : simple information de réglage (pas un défaut) — catégorie sans préconisation.
     {
       const rgD = eq.controles.reglage_disjoncteur || {}, Dd = designationsReglages({ reference: (eq.identification || {}).referenceRelais, marque: (eq.identification || {}).marqueRelais || (eq.identification || {}).marque });
       const offCC = ((rgD.cc_temporise || {}).fields || {}).off === "OFF", offII = ((rgD.instantane || {}).fields || {}).off === "OFF", offG = ((rgD.protection_terre || {}).fields || {}).off === "OFF";
@@ -18318,13 +18397,12 @@ function analyserAnomaliesEquipement(eq, contexte) {
       const tC = (testsDisj.test_cc_temporise || {}).fields || {}, tI = (testsDisj.test_instantane || {}).fields || {};
       const essaiFait = (f) => String(f.declenchement || f.declenchement_treg || f.declenchement_t0 || "").trim() !== "";
       const phraseOff = (nom, essai, f, reglage) => {
-        if (!essai) return `${nom} est réglé en position OFF (fonction hors service sur le déclencheur).`;
-        return `${nom} est réglé en position OFF : l'essai a été réalisé avec un réglage provisoire${reglage ? ` (${reglage})` : ""}${f.remis_off === "Oui" ? ", puis le réglage a été remis en OFF." : ". La remise en OFF après l'essai n'a pas été confirmée : vérifier le réglage du déclencheur."}`;
+        if (!essai) return `${nom} est réglé en position OFF.`;
+        return `${nom} est réglé en position OFF : l'essai a été réalisé avec un réglage provisoire${reglage ? ` (${reglage})` : ""}${f.remis_off === "Oui" ? ", puis le réglage a été remis en OFF." : "."}`;
       };
-      if (offCC) { const e = essaiFait(tC); ajouter(phraseOff("Le court retard", e, tC, tC.k_essai ? `${Dd.S} = ${fr(tC.k_essai)} × ${(() => { const dd = declencheurSchneider(eq); return (dd && dd.courtRetard && dd.courtRetard.baseIm === "In") || ((rgD.cc_temporise || {}).fields || {}).im_fonction_de === "In" ? "In" : Dd.L; })()}${tC.tsd_essai ? `, ${Dd.tS} = ${fr(tC.tsd_essai)} ms` : ""}` : ""), e && tC.remis_off !== "Oui" ? 1 : 0, "disjoncteur", "réglage en OFF"); }
-      if (offII) { const e = essaiFait(tI); ajouter(phraseOff("L'instantané", e, tI, tI.ii_essai ? `${Dd.I} = ${fr(tI.ii_essai)} × In` : ""), e && tI.remis_off !== "Oui" ? 1 : 0, "disjoncteur", "réglage en OFF"); }
-      if (offG) ajouter("La protection terre est réglée en position OFF (fonction hors service sur le déclencheur).", 0, "disjoncteur", "réglage en OFF");
-      if (offCC && offII) ajouter("Point de vigilance : le court retard et l'instantané sont tous deux en OFF ; aucune protection rapide contre les courts-circuits n'est réglée sur ce déclencheur (seule la surcharge longue agit). À vérifier avec l'exploitant au regard de la sélectivité et de la tenue de l'installation.", 1, "disjoncteur", "réglage en OFF");
+      if (offCC) { const e = essaiFait(tC); ajouter(phraseOff("Le court retard", e, tC, tC.k_essai ? `${Dd.S} = ${fr(tC.k_essai)} × ${(() => { const dd = declencheurSchneider(eq); return (dd && dd.courtRetard && dd.courtRetard.baseIm === "In") || ((rgD.cc_temporise || {}).fields || {}).im_fonction_de === "In" ? "In" : Dd.L; })()}${tC.tsd_essai ? `, ${Dd.tS} = ${fr(tC.tsd_essai)} ms` : ""}` : ""), 0, "info_reglage", "réglage en OFF"); }
+      if (offII) { const e = essaiFait(tI); ajouter(phraseOff("L'instantané", e, tI, tI.ii_essai ? `${Dd.I} = ${fr(tI.ii_essai)} × In` : ""), 0, "info_reglage", "réglage en OFF"); }
+      if (offG) ajouter("La protection terre est réglée en position OFF.", 0, "info_reglage", "réglage en OFF");
     }
     // Instantané : repère usuel ≈ 50 ms (donnée constructeur, pas une clause CEI 60947-2 universelle).
     const evIn = evaluationEssaiInstantane(eq);
@@ -19217,6 +19295,8 @@ const EquipementCard = React.memo(function EquipementCard({ eq, update, remove, 
                       </Field>
                     );
                   }
+                  // Secondaire raccordé : seulement si le transformateur amont choisi a deux enroulements secondaires.
+                  if (f.key === "secondaireRaccorde" && !transfoDeuxSecondaires(allEquipements, eq.identification.transformateurAssocie)) return null;
                   // Champs de repli manuels (Sn/Ucc) — masqués dès qu'un transformateur suivi est
                   // choisi ci-dessus, puisqu'ils deviennent alors inutiles (ses propres valeurs sont
                   // utilisées à la place).
@@ -27670,7 +27750,8 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
   }
   if (eq.type === "Transformateur") {
     const sc = genererSchemaCouplageTransfo(eq);
-    const im = sc ? docxImage(sc, 520, 260) : null;
+    const dimSc = sc ? dimensionsPng(sc) : null;
+    const im = sc ? docxImage(sc, 520, dimSc && dimSc.w ? Math.round((520 * dimSc.h) / dimSc.w) : 260) : null;
     if (im) elements.push(new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { before: 0, after: 120 }, children: [im] }));
   }
   if (eq.type === "Transformateur" && eq.identification?.typeRefroidissement && DESCRIPTION_REFROIDISSEMENT_TRANSFO[eq.identification.typeRefroidissement]) {
@@ -28361,7 +28442,7 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
           const blocs = [new DOCX.Paragraph({ keepNext: true, spacing: { before: 160, after: 60 }, children: [new DOCX.TextRun({ text: "Schémas de mesure", bold: true, size: 17, color: DOCX_BLUE })] })];
           for (let i = 0; i < imgs.length; i += 2) {
             const runs = [];
-            imgs.slice(i, i + 2).forEach((u, j) => { const im = docxImage(u, 310, 196); if (im) { if (j) runs.push(new DOCX.TextRun({ text: "  " })); runs.push(im); } });
+            imgs.slice(i, i + 2).forEach((u, j) => { const dU = dimensionsPng(u), im = docxImage(u, 310, dU && dU.w ? Math.round((310 * dU.h) / dU.w) : 196); if (im) { if (j) runs.push(new DOCX.TextRun({ text: "  " })); runs.push(im); } });
             if (runs.length) blocs.push(new DOCX.Paragraph({ keepNext: i + 2 < imgs.length, alignment: DOCX.AlignmentType.CENTER, spacing: { after: 60 }, children: runs }));
           }
           elements.push(...blocs);
@@ -28735,7 +28816,15 @@ function liensSynoptique(eqs, locaux = []) {
     const id = e.identification || {};
     if (id.transformateurAssocie) {
       const tr = parRepere(id.transformateurAssocie);
-      if (tr) { if (TYPES_CELLULE_DEPART.includes(e.type)) ajoute(e, tr, false); else ajoute(tr, e, e.type === "Analyse d'huile"); }
+      if (tr) {
+        if (TYPES_CELLULE_DEPART.includes(e.type)) ajoute(e, tr, false);
+        else {
+          ajoute(tr, e, e.type === "Analyse d'huile");
+          // Transformateur à deux secondaires : le lien part de la sortie BT1 ou BT2 indiquée sur l'appareil BT.
+          const l = liens.find((x) => x.a === tr && x.b === e);
+          if (l && (tr.identification || {}).deuxEnroulementsSecondaires === "Oui" && LISTE_SECONDAIRE_RACCORDE.includes(id.secondaireRaccorde)) l.port = id.secondaireRaccorde;
+        }
+      }
     }
     if (e.type === "Bilan de puissance") {
       const tr = eqs.find((x) => x.id === id.transfo_id), dj = eqs.find((x) => x.id === id.disj_id);
@@ -28823,13 +28912,17 @@ function genererSynoptiqueInstallation(site) {
         else { const yb = gch.y + BH + 10; g.moveTo(gch.x + BW / 2, gch.y + BH); g.lineTo(gch.x + BW / 2, yb); g.lineTo(drt.x + BW / 2, yb); g.lineTo(drt.x + BW / 2, drt.y + BH); }
       } else {
         const [haut, bas] = a.y < b.y ? [a, b] : [b, a];
-        const x1 = haut.x + BW / 2, y1 = haut.y + BH, x2 = bas.x + BW / 2, y2 = bas.y;
+        const xPort = (l.port && haut.e === l.a) ? (l.port === "BT1" ? BW / 4 : (3 * BW) / 4) : BW / 2; // sortie BT1 / BT2 du transformateur à deux secondaires
+        const x1 = haut.x + xPort, y1 = haut.y + BH, x2 = bas.x + BW / 2, y2 = bas.y;
         const ym = y2 - GY / 2;
         // Rangées traversées : le lien les contourne par la gauche (couloir le long de la case la plus à gauche).
         const traversees = rangees.filter((r) => r.y > haut.y + 1 && r.y < bas.y - 1);
         if (!traversees.length) { g.moveTo(x1, y1); g.lineTo(x1, ym); g.lineTo(x2, ym); g.lineTo(x2, y2); }
         else {
-          const xc = Math.max(PAD + 8, Math.min(...traversees.map((r) => r.x0)) - GX / 2 - 4);
+          // Sortie BT2 d'un transformateur à deux secondaires : couloir à droite, pour ne pas croiser la sortie BT1.
+          const xc = l.port === "BT2" && haut.e === l.a
+            ? Math.min(W - PAD - 8, Math.max(...traversees.map((r) => r.x1)) + GX / 2 + 4)
+            : Math.max(PAD + 8, Math.min(...traversees.map((r) => r.x0)) - GX / 2 - 4);
           const ya = y1 + GY / 2;
           g.moveTo(x1, y1); g.lineTo(x1, ya); g.lineTo(xc, ya); g.lineTo(xc, ym); g.lineTo(x2, ym); g.lineTo(x2, y2);
         }
@@ -28847,7 +28940,16 @@ function genererSynoptiqueInstallation(site) {
       const nom = nomEquipementSite(e, site) || e.type;
       g.textAlign = "left"; g.textBaseline = "middle";
       g.fillStyle = "#1A1F26"; g.fillText(coupe(nom, BW - 40, "700 11.5px " + POL), x + 14, y + 18);
-      g.fillStyle = "#5B6B7D"; g.fillText(coupe((e.type === "Disjoncteur BT" || e.type === "Interrupteur BT") && e.identification?.fonctionBT ? `${e.type} — ${e.identification.fonctionBT.toLowerCase()}` : e.type, BW - 22, "9.5px " + POL), x + 14, y + 35);
+      const deuxSec = e.type === "Transformateur" && e.identification?.deuxEnroulementsSecondaires === "Oui";
+      g.fillStyle = "#5B6B7D"; g.fillText(coupe(deuxSec ? "Transfo — double secondaire" : (e.type === "Disjoncteur BT" || e.type === "Interrupteur BT") && e.identification?.fonctionBT ? `${e.type} — ${e.identification.fonctionBT.toLowerCase()}` : e.type, BW - 22, "9.5px " + POL), x + 14, y + 35);
+      if (deuxSec) {
+        // Deux sorties repérées BT1 / BT2 sous la case.
+        [["BT1", BW / 4], ["BT2", (3 * BW) / 4]].forEach(([t, dx]) => {
+          g.fillStyle = "#3E4A5C"; g.beginPath(); g.arc(x + dx, y + BH, 3, 0, Math.PI * 2); g.fill();
+          g.font = "700 8.5px " + POL; g.textAlign = "left"; g.textBaseline = "top"; g.fillText(t, x + dx + 5, y + BH + 3);
+        });
+        g.textBaseline = "middle";
+      }
     });
     // Légende
     const lg = [["#0F8A5F", "Conforme"], ["#B5730A", "Dégradé — à planifier"], ["#C0392B", "Défaillant — prioritaire"], ["#7A8794", "Non réalisé / non présent"]];
