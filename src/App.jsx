@@ -1598,13 +1598,36 @@ const RECO_HUILE = {
   facteur_dissipation: ["chimique", "Facteur de dissipation élevé : régénérer ou remplacer l'huile."],
   tension_interfaciale: ["chimique", "Tension interfaciale faible : rechercher la présence de boues ; régénérer ou remplacer l'huile."],
 };
+// Type de diélectrique d'un transformateur immergé. Les seuils CEI 60422 ne visent que l'huile minérale.
+const LISTE_DIELECTRIQUE_TDY = ["Huile minérale", "Ester synthétique", "Ester naturel (végétal)", "Huile silicone", "Non connu"];
+// Analyse sans type renseigné (analyses antérieures) : huile minérale, comme avant.
+const dielectriqueAnalyse = (eq) => ((eq && eq.identification && eq.identification.typeDielectrique) || "Huile minérale");
+// Ester synthétique : limites en service du guide de maintenance Shell MIDEL 7131 (mars 2024, tableau 1, d'après la CEI 61203) — limite unique, pas de niveau « moyen ».
+const SOURCE_ESTER_SYNTHETIQUE = "guide de maintenance MIDEL 7131 (Shell, 2024, tableau 1 — CEI 61203)";
+const LIMITES_ESTER_SYNTHETIQUE = {
+  rigidite_dielectrique: [30, "kV", "haut", "Rigidité diélectrique sous la limite : confirmer par un second prélèvement, puis traiter le liquide (filtration / séchage) et rechercher une entrée d'humidité."],
+  teneur_eau: [400, "ppm", "bas", "Teneur en eau au-dessus de la limite : confirmer par un second prélèvement, puis sécher le liquide et rechercher l'entrée d'humidité (joints, assécheur)."],
+  acidite: [2.0, "mgKOH/g", "bas", "Acidité au-dessus de la limite : confirmer par un second prélèvement et demander l'avis du laboratoire ou du fabricant du liquide (traitement ou remplacement)."],
+};
 // Classement d'un résultat : { classe: "Bon" | "Moyen" | "Mauvais", rang: 0 | 1 | 2, repere, reco, categorie } ou null.
 function classerResultatHuile(eq, key, fields) {
   const id = (eq && eq.identification) || {};
+  const diel = dielectriqueAnalyse(eq);
   const cat = /^B/.test(id.categorieIEC60422 || "") ? "B" : "C";
   const v = numOf(fields && fields.valeur);
   const r = (classe, rang, repere, reco, categorie) => ({ classe, rang, repere, reco, categorie });
   const nb = (x) => String(x).replace(".", ",");
+  // Liquide autre que l'huile minérale : pas de seuil CEI 60422 (eau, acidité, rigidité, tan δ, tension interfaciale, furanes).
+  if (diel !== "Huile minérale") {
+    const L = diel === "Ester synthétique" ? LIMITES_ESTER_SYNTHETIQUE[key] : null;
+    if (L && v !== null) {
+      const [lim, u, sens, reco] = L;
+      const repere = `limite ester synthétique ${sens === "haut" ? "≥" : "≤"} ${nb(lim)} ${u}, guide MIDEL 7131 — CEI 61203`;
+      const ok = sens === "haut" ? v >= lim : v <= lim;
+      return ok ? r("Conforme", 0, repere, "", "") : r("Hors limite", 2, repere, reco, "liquide_ester");
+    }
+    if (["rigidite_dielectrique", "teneur_eau", "acidite", "facteur_dissipation", "tension_interfaciale", "teneur_furanes"].includes(key)) return null;
+  }
   if (SEUILS_IEC60422[cat][key] && v !== null) {
     const [bon, mauvais, u, sens] = SEUILS_IEC60422[cat][key];
     const rep = sens === "haut" ? `bon > ${nb(bon)}, mauvais < ${nb(mauvais)} ${u}` : `bon < ${nb(bon)}, mauvais > ${nb(mauvais)} ${u}`;
@@ -1625,6 +1648,14 @@ function classerResultatHuile(eq, key, fields) {
   }
   if (key === "analyse_gaz_dissous") {
     const c = (fields && fields.conclusion) || "";
+    if (diel !== "Huile minérale") {
+      // Liquide autre que l'huile minérale : la conclusion du laboratoire est reprise telle quelle (la CEI 60599 vise l'huile minérale).
+      const rep = `DGA (interprétation du laboratoire — ${diel.toLowerCase()})`;
+      if (c === "Normal") return r("Bon", 0, rep, "", "");
+      if (c === "Surveillance" || c === "Alerte") return r("Moyen", 1, rep, `Gaz dissous en ${c.toLowerCase()} : analyse rapprochée d'après l'interprétation du laboratoire.`, "huile_dga");
+      if (c === "Critique") return r("Mauvais", 2, rep, "Gaz dissous critiques : expertise du transformateur, mise hors service à envisager.", "huile_dga_critique");
+      return null;
+    }
     if (c === "Normal") return r("Bon", 0, "DGA (interprétation CEI 60599 du laboratoire)", "", "");
     if (c === "Surveillance") return r("Moyen", 1, "DGA (CEI 60599)", "Gaz dissous en surveillance : refaire une analyse des gaz dissous à échéance rapprochée.", "huile_dga");
     if (c === "Alerte") return r("Moyen", 1, "DGA (CEI 60599)", "Gaz dissous en alerte : analyse rapprochée et recherche du défaut d'après l'interprétation du laboratoire (CEI 60599).", "huile_dga");
@@ -1676,15 +1707,21 @@ const EXPLICATIF_ANALYSE_HUILE = {
   indice_couleur: "Couleur normalisée de l'huile (échelle ASTM D1500) : elle fonce avec l'oxydation et la contamination ; c'est surtout son évolution d'une analyse à l'autre qui compte.",
   comptage_particules: "Nombre et taille des particules en suspension (code ISO 4406) : usure, contamination ou dépôts, qui font baisser la rigidité diélectrique.",
 };
+function methodeAnalyseHuile(eq) {
+  const d = dielectriqueAnalyse(eq);
+  if (d === "Huile minérale") return METHODE_ANALYSE_HUILE;
+  if (d === "Ester synthétique") return `Ester synthétique : les seuils CEI 60422 (huile minérale) ne s'appliquent pas. Rigidité diélectrique, teneur en eau et acidité comparées aux limites en service du ${SOURCE_ESTER_SYNTHETIQUE} : rigidité ≥ 30 kV, eau ≤ 400 ppm, acidité ≤ 2,0 mg KOH/g. Une action lourde se décide après confirmation par un second prélèvement.`;
+  return `${d} : les seuils CEI 60422 (huile minérale) ne s'appliquent pas ; résultats sans classement automatique, à apprécier d'après les limites indiquées par le laboratoire.`;
+}
 const METHODE_ANALYSE_HUILE = "Classement selon la CEI 60422 : bon / moyen (analyse à rapprocher) / mauvais (action à planifier) ; une action lourde (traitement, régénération, remplacement) se décide après confirmation par un second prélèvement.";
 const LISTE_MARQUE_TDY = ["ABB", "ALSTOM", "AREVA", "CAHORS", "CONTI TRANSFO", "EFACEC", "ELKIMA", "France TRANSFO", "GBE", "MATELEC", "MERLIN GERIN", "PAUWELS", "SCHNEIDER ELECTRIC", "SIEMENS", "SNT DURIEZ", "UNELEC", "GENERAL ELECTRIC", "SGB-SMIT", "TRIHAL", "COTRADIS", "NIDEC", "TRAFOLYX", "IMEFY", "ORMAZABAL"];
 // Marques courantes par catégorie d'équipement — liste + saisie libre (une valeur absente reste saisissable).
 const LISTE_MARQUE_CELLULE_HTA = ["Schneider Electric", "Merlin Gerin", "ABB", "Siemens", "Areva", "Alstom", "GEC Alsthom", "Alstom Grid", "Cahors", "Pommier", "CEM", "GE Grid Solutions", "Nexans", "CG Power", "Ormazabal", "Eaton", "Ensto", "Normelec", "SM6", "Fuji Electric"];
 const LISTE_MARQUE_APPAREILLAGE_BT = ["Schneider Electric", "Merlin Gerin", "ABB", "Siemens", "Legrand", "Eaton", "General Electric", "Hager", "Socomec", "Moeller", "Klöckner-Moeller", "Terasaki", "Chint"];
 const LISTE_MARQUE_ELEMENT_BATTERIE = ["EnerSys", "Yuasa", "Hoppecke", "Saft", "FIAMM", "CEAC", "Exide", "Alcad", "Oldham", "Sonnenschein", "Powersafe", "HAZE", "Panasonic", "C&D Technologies", "Fulmen"];
-const LISTE_MARQUE_ONDULEUR = marquesAvecHistorique(["Schneider Electric", "APC", "MGE UPS", "Eaton", "Riello UPS", "Socomec", "Vertiv", "Emerson", "Liebert", "Legrand", "ABB", "General Electric", "Delta", "Chloride", "Borri", "Piller", "Newave"], "onduleur");
-const LISTE_MARQUE_REDRESSEUR = marquesAvecHistorique(["Benning", "AEG Power Solutions", "EnerSys", "Delta", "Chloride", "Socomec", "Schneider Electric", "France Chargeurs", "Newave", "Total Energie", "Riello UPS"], "chargeur");
-const LISTE_MARQUE_INVERSEUR = marquesAvecHistorique(["Socomec", "Eaton", "ABB", "Schneider Electric", "GE Digital Energy", "Chloride", "Kohler", "ASCO Power", "Legrand", "Merlin Gerin"], "sts");
+const LISTE_MARQUE_ONDULEUR = marquesAvecHistorique(["Schneider Electric", "APC", "MGE UPS", "Eaton", "Riello UPS", "Socomec", "Vertiv", "Emerson", "Liebert", "Legrand", "ABB", "General Electric", "Delta", "Chloride", "Borri", "Piller", "Newave", "Aunilec"], "onduleur");
+const LISTE_MARQUE_REDRESSEUR = marquesAvecHistorique(["Benning", "AEG Power Solutions", "EnerSys", "Delta", "Chloride", "Socomec", "Schneider Electric", "France Chargeurs", "Newave", "Total Energie", "Riello UPS", "Aunilec"], "chargeur");
+const LISTE_MARQUE_INVERSEUR = marquesAvecHistorique(["Socomec", "Eaton", "ABB", "Schneider Electric", "GE Digital Energy", "Chloride", "Kohler", "ASCO Power", "Legrand", "Merlin Gerin", "Vertiv", "Aunilec", "Hager"], "sts");
 const LISTE_MARQUE_JDB = ["Schneider Electric", "Canalis", "Zucchini", "Legrand", "LEGA", "Rittal", "Nexans", "GAM"];
 
 // Correspondance marque → gamme/modèle : le champ Type/Modèle propose la gamme du constructeur
@@ -1958,7 +1995,67 @@ function niveauxPerformanceBT(identification) {
 const LISTE_NIVEAU_PERFORMANCE_BT_OPTIONS = (identification) => { const g = niveauxPerformanceBT(identification); return g ? g.libelles : []; };
 const LISTE_REFERENCE_RELAIS_HTA_OPTIONS = optionsParChamp("marqueRelais", MARQUE_GAMME_RELAIS_HTA, combineValues(MARQUE_GAMME_RELAIS_HTA));
 const LISTE_REFERENCE_RELAIS_BT_OPTIONS = referencesDeclencheurBT;
-const MARQUE_MODELE_ONDULEUR = {
+// Gammes actuelles relevées sur les sites des constructeurs (décembre 2026) : [gamme, plage de puissance constructeur].
+// Sources : riello-ups.com (pages UPS), onduleurs-aunilec.com, se.com (Galaxy, 3-phase UPS), catalogue Socomec 2024 (DCG0001508EN),
+// eaton.com (3-phase UPS portfolio, brochure BR153180EN), catalogue UPS Legrand 2021 et brochures Keor, brochures Vertiv Liebert.
+// Les anciennes gammes viennent de l'historique de maintenance (MODELES_HISTORIQUE). Aide à la saisie, jamais imprimée.
+const GAMMES_CONSTRUCTEUR = {
+  onduleur: {
+    "Riello UPS": [["Sentinel Pro2", "0,7–3 kVA"], ["Sentinel Rack", "1,5–3 kVA"], ["Sentinel Dual2", "1–3 kVA"], ["Sentinel Dual SDU", "4–10 kVA"], ["Sentinel Tower", "5–10 kVA"], ["SDU Modular MBB", "4–30 kVA"], ["Sentryum", "10–120 kVA"], ["Sentryum Rack", "20–160 kVA"], ["Multi Sentry", "160–200 kVA"], ["Multi Power", "45–294 kVA"], ["Multi Power2", "120–600 kVA"], ["Multi Power2 Scalable", "1000–1600 kVA"], ["Master MPS", "10–200 kVA"], ["Master Industrial", "30–80 kVA"], ["Master FC400", "30–125 kVA"], ["Master HP", "100–600 kVA"], ["Master HE", "100–800 kVA"], ["NextEnergy NXE", "250–800 kVA"], ["CSS Sentinel Tower", "3–5 kVA (source centrale)"], ["CSS Sentryum", "6–120 kVA (source centrale)"], ["CSS Master", "100–600 kVA (source centrale)"]],
+    "Aunilec": [["IRIS+", "1–3 kVA"], ["IRIS-RT", "1–10 kVA"], ["IRIS-LFP", "1–10 kVA (lithium)"], ["IRIS+L", "6–10 kVA"], ["IRIS+T", "10–20 kVA (tri/mono)"], ["IRIS+TT", "10–200 kVA (tri/tri)"], ["HELIOS-RM", "10–50 kVA"], ["HELIOS-TH", "10–600 kVA"], ["HELIOS-MPW", "500–1600 kW"], ["HELIOS-MP2", ""], ["HELIOS-M2X", ""], ["VEGA", "10–600 kVA"], ["Série OP", "1–10 kVA"], ["DPS", ""], ["INV", ""], ["ARES", "1–3 kVA (line-interactive)"], ["ARES RT", "1–3 kVA (line-interactive)"]],
+    "Schneider Electric": [["Galaxy VS", "10–150 kW"], ["Galaxy VL", "200–500 kVA"], ["Galaxy VX", "500–1500 kVA"], ["Galaxy VXL", "500–1250 kW"], ["Galaxy PW 2nd Gen", "10–200 kVA (industriel)"], ["Easy UPS 3S", "10–40 kVA"], ["Easy UPS 3S Pro", "10–40 kVA"], ["Easy UPS 3M", "60–200 kVA"], ["Easy UPS 3M Pro", "60–200 kVA"], ["Easy UPS 3L", "250–600 kVA"], ["Easy UPS 3-Phase Modular", "50–250 kW"], ["Symmetra PX", "10–500 kW"], ["Smart-UPS On-Line", ""], ["Smart-UPS Ultra", ""]],
+    "Socomec": [["Netys RT", "5–11 kVA"], ["Itys E", ""], ["Modulys XS", "2,5–20 kVA (mono)"], ["Modulys RM GP", "25–75 kVA"], ["Modulys GP", "25–200 kVA"], ["Modulys XM", "jusqu'à 600 kVA"], ["Modulys XL", "200–4800 kVA"], ["Masterys GP4", "10–160 kVA"], ["Masterys GP4 RK", "10–40 kVA"], ["Masterys IP", "10–40 kVA"], ["Masterys IP+", "10–80 kVA"], ["Masterys BC+", ""], ["Masterys BC+ Compact PF1", ""], ["Delphys BC", ""], ["Delphys GP", "160–800 kVA"], ["Delphys MX elite+", "60–600 kVA"], ["Delphys XM", "300–800 kVA"], ["Delphys XL", ""]],
+    "Eaton": [["91PS", "8–30 kW"], ["93PS", "8–40 kW"], ["93PM", "30–500 kVA"], ["93PM G2", "50–360 kVA"], ["93E", "15–200 kVA"], ["9355", "10–30 kVA"], ["9395", "200–2250 kVA"], ["9395XC", "jusqu'à 2250 kW"], ["Power Xpert 9395P", "250–1200 kVA"], ["9PHD", "30–200 kW (industriel)"]],
+    "Legrand": [["Keor LP", "1–3 kVA"], ["Daker DK Plus", "1–10 kVA"], ["Keor S", "3–10 kVA"], ["Megaline", "1,25–10 kVA"], ["Trimod HE", "10–80 kVA"], ["Trimod MCS", ""], ["Keor T EVO", ""], ["Keor MOD", "25–250 kVA"], ["Keor HPE", ""]],
+    "Vertiv": [["Liebert EXL S1", ""], ["Liebert EXM2", ""]],
+  },
+  chargeur: {
+    "Aunilec": [["RCRFn_LC-R", "24 / 48 / 110 V — 10–60 A"], ["RDC", "24 à 220 V — 60–1000 A"], ["AUPUS MHE", "modules 48–220 V (N+1)"]],
+    "Socomec": [["Sharys", "48 V — jusqu'à 3000 A"]],
+  },
+  // Inverseurs de source : catalogue Socomec ATyS en coffret (2021) et catalogue 2024 (STATYS), se.com (TransferPacT),
+  // new.abb.com (inverseurs de source BT, Compact ATS), vertiv.com (Liebert CROSS / STS2), Aunilec (MultiNET_STS), hager.com.
+  sts: {
+    "Socomec": [["ATyS S", "40–125 A (ATS)"], ["ATyS d S", "40–125 A (ATS)"], ["ATyS d M", "40–160 A (ATS)"], ["ATyS g M", "40–160 A (ATS)"], ["ATyS p M", "40–160 A (ATS)"], ["ATyS r", "200–3200 A (ATS)"], ["ATyS g", "125–3200 A (ATS)"], ["ATyS p", "125–3200 A (ATS)"], ["STATYS Rack", "32–100 A (STS)"], ["STATYS Cabinet", "200–1600 A (STS)"], ["STATYS Chassis", "200–1800 A (STS)"], ["STATYS XS", "STS"]],
+    "Schneider Electric": [["TransferPacT", "monobloc, jusqu'à 1600 A (ATS)"], ["TransferPacT ComPacT NSX / INS-INV", "jusqu'à 630 A (ATS)"], ["TransferPacT MasterPacT MTZ / ComPacT NS", "jusqu'à 6300 A (ATS)"], ["Inverseurs de sources Compact / Masterpact", "jusqu'à 6300 A (ATS, ancienne gamme)"]],
+    "ABB": [["Compact ATS OTM_C20D", "40–125 A (ATS)"], ["Compact ATS OTM_C21D", "40–125 A (ATS)"], ["TruONE", "ATS"], ["Interrupteurs inverseurs motorisés", "ATS"], ["Emax 2 ATS intégré", "ATS"], ["Zenith ATS", "ATS"], ["SS4", "STS"]],
+    "Legrand": [["Unité de commande ATS DPX³ / DMX³", "automate pour disjoncteurs (ATS)"]],
+    "Hager": [["Inverseur automatique", "jusqu'à 1600 A (ATS)"]],
+    "Vertiv": [["Liebert CROSS Chassis STS", "160–450 A (STS)"], ["Liebert CROSS Cabinet STS", "160–1250 A (STS)"], ["Liebert STS2", "STS"]],
+    "Aunilec": [["MultiNET_STS", "63 / 120 A (STS)"]],
+  },
+};
+// Liste de base d'une famille : gammes constructeur puis anciennes entrées, sans doublon.
+function modelesDeBase(fam, anciens) {
+  const out = {};
+  [...Object.keys(GAMMES_CONSTRUCTEUR[fam] || {}), ...Object.keys(anciens)].forEach((m) => {
+    const vus = new Set(), l = [];
+    [...((GAMMES_CONSTRUCTEUR[fam] || {})[m] || []).map((g) => g[0]), ...(anciens[m] || [])].forEach((v) => { const k = normModeleEq(v); if (k && !vus.has(k)) { vus.add(k); l.push(v); } });
+    out[m] = l;
+  });
+  return out;
+}
+// Modèles d'une marque (clé normalisée : « Riello » = « Riello UPS »), sinon la liste de toutes les marques.
+function optionsModelesParMarqueCle(mapping) {
+  const parCle = {};
+  Object.entries(mapping).forEach(([m, l]) => { const k = cleMarqueModeles(m); parCle[k] = [...(parCle[k] || []), ...l]; });
+  const tous = combineValues(mapping);
+  return (id) => (id && id.marque && parCle[cleMarqueModeles(id.marque)]) || tous;
+}
+// Plage de puissance constructeur de la gamme reconnue dans le modèle saisi (gamme la plus longue en tête du modèle) ; null sinon.
+function plageGammeConstructeur(eq) {
+  const fam = FAMILLE_MODELES[eq && eq.type];
+  const id = (eq && eq.identification) || {};
+  const modele = id[champModeleType(eq.type)];
+  if (!fam || !GAMMES_CONSTRUCTEUR[fam] || !id.marque || !modele) return null;
+  const k = cleMarqueModeles(id.marque);
+  const m = Object.entries(GAMMES_CONSTRUCTEUR[fam]).find(([nom]) => cleMarqueModeles(nom) === k);
+  if (!m) return null;
+  const mod = normModeleEq(modele);
+  const g = m[1].filter(([nom, plage]) => plage && mod.startsWith(normModeleEq(nom))).sort((a, b) => normModeleEq(b[0]).length - normModeleEq(a[0]).length)[0];
+  return g ? { gamme: g[0], plage: g[1] } : null;
+}
+const MARQUE_MODELE_ONDULEUR_ANCIENS = {
   "Schneider Electric": ["Galaxy VX", "Galaxy VS", "Galaxy PW", "Symmetra PX", "Comet"],
   "APC": ["Symmetra PX", "Smart-UPS"],
   "MGE UPS": ["Galaxy", "Comet", "Pulsar"],
@@ -1974,8 +2071,9 @@ const MARQUE_MODELE_ONDULEUR = {
   "Legrand": ["Keor", "Daker"],
   "General Electric": ["LanPro", "SitePro"],
 };
-const LISTE_MODELE_ONDULEUR_OPTIONS = optionsModelesEquipement("Onduleur", optionsParMarque(MARQUE_MODELE_ONDULEUR, combineValues(MARQUE_MODELE_ONDULEUR)));
-const MARQUE_MODELE_REDRESSEUR = {
+const MARQUE_MODELE_ONDULEUR = modelesDeBase("onduleur", MARQUE_MODELE_ONDULEUR_ANCIENS);
+const LISTE_MODELE_ONDULEUR_OPTIONS = optionsModelesEquipement("Onduleur", optionsModelesParMarqueCle(MARQUE_MODELE_ONDULEUR));
+const MARQUE_MODELE_REDRESSEUR_ANCIENS = {
   "Benning": ["MC 3", "MPS RCT"],
   "AEG Power Solutions": ["Protect D."],
   "Socomec": ["Sicon Redresseur"],
@@ -1984,7 +2082,8 @@ const MARQUE_MODELE_REDRESSEUR = {
   "Delta": ["Ultron DC"],
   "EnerSys": ["Alber BCS"],
 };
-const LISTE_MODELE_REDRESSEUR_OPTIONS = optionsModelesEquipement("Redresseur chargeur", optionsParMarque(MARQUE_MODELE_REDRESSEUR, combineValues(MARQUE_MODELE_REDRESSEUR)));
+const MARQUE_MODELE_REDRESSEUR = modelesDeBase("chargeur", MARQUE_MODELE_REDRESSEUR_ANCIENS);
+const LISTE_MODELE_REDRESSEUR_OPTIONS = optionsModelesEquipement("Redresseur chargeur", optionsModelesParMarqueCle(MARQUE_MODELE_REDRESSEUR));
 const MARQUE_MATERIEL_INVERSEUR = {
   "Socomec": ["ATyS 6", "ATyS 8", "ATyS M", "ATyS P", "STS COMPACT"],
   "Eaton": ["ATC-300", "SC Series"],
@@ -1994,7 +2093,7 @@ const MARQUE_MATERIEL_INVERSEUR = {
   "Kohler": ["KSS ATS"],
   "GE Digital Energy": ["Sure Source"],
 };
-const LISTE_MATERIEL_INVERSEUR_OPTIONS = optionsModelesEquipement("Inverseur de source", optionsParMarque(MARQUE_MATERIEL_INVERSEUR, combineValues(MARQUE_MATERIEL_INVERSEUR)));
+const LISTE_MATERIEL_INVERSEUR_OPTIONS = optionsModelesEquipement("Inverseur de source", optionsModelesParMarqueCle(modelesDeBase("sts", MARQUE_MATERIEL_INVERSEUR)));
 // Couplage du second enroulement secondaire (notation CEI 60076-1 : lettre minuscule, n si neutre sorti, indice horaire).
 const LISTE_COUPLAGE_BT2 = ["d0", "d1", "d5", "d6", "d11", "y0", "yn0", "y1", "yn1", "y5", "yn5", "y6", "yn6", "y11", "yn11", "z5", "zn5", "z11", "zn11"];
 const LISTE_COUPLAGE_TDY = ["Yzn11", "Dyn11", "Dzn10", "Dzn6", "Yyn6", "Yzn5", "Dyn5", "Yyn0", "Yz11", "Yd11", "Dy11", "Dz10", "Dz6", "Yy6", "Dd6", "Yz5", "Yd5", "Dy5", "Yy0", "Dd0"];
@@ -2370,11 +2469,27 @@ function chainesInterverrouillage(eqs) {
       const nums = [...new Set(c.serrures.filter((x) => cleSerrure(x.sr.cle) === k && String(x.sr.numero || "").trim()).map((x) => String(x.sr.numero).trim().toUpperCase()))];
       if (nums.length > 1) c.alertes.push(`repère ${G.affiche.get(k) || k} avec des n° de clé différents (${nums.join(", ")}) : vérifier, ou déclarer la liaison entre les clés (anneau soudé…)`);
     });
+    // Même clé sur des équipements rattachés à des transformateurs différents : rattachement à vérifier.
+    const transfosChaine = [...new Map(c.serrures.map((x) => transfoRattacheSerrure(x.eq, eqs)).filter(Boolean).map((t) => [t.id, t])).values()];
+    if (transfosChaine.length > 1) c.alertes.push(`${membres.length > 1 ? "trousseau" : "clé"} ${c.cle} sur des équipements de transformateurs différents (${transfosChaine.map((t) => t.identification?.repere || "transformateur").join(" / ")}) : vérifier`);
     c.serrures.filter((x) => { const d = LISTE_CONTROLE_SERRURE.find((o) => o.v === x.sr.controle); return d && d.rang >= 2; }).forEach((x) => c.alertes.push(`${nomEqSerrure(x.eq)} : ${String(x.sr.controle).toLowerCase()} — interverrouillage inopérant`));
     return c;
   }).sort((a, b) => a.cle.localeCompare(b.cle, "fr", { numeric: true }));
 }
 const nomEqSerrure = (eq) => [eq.identification?.repere, eq.type].filter(Boolean)[0] || eq.type;
+// Transformateur auquel un équipement est rattaché (lui-même, ou le transformateur associé saisi dans son identification).
+function transfoRattacheSerrure(eq, eqs) {
+  if (!eq) return null;
+  if (eq.type === "Transformateur") return eq;
+  const k = String((eq.identification || {}).transformateurAssocie || "").trim().toLowerCase();
+  return k ? (eqs || []).find((e) => e.type === "Transformateur" && String(e.identification?.repere || "").trim().toLowerCase() === k) || null : null;
+}
+// Équipements à serrures rattachés au même transformateur (cellule de protection, transformateur, arrivée BT, jeu de barres…).
+function equipementsRattachesSerrure(eq, eqs) {
+  const T = transfoRattacheSerrure(eq, eqs);
+  if (!T) return [];
+  return (eqs || []).filter((e) => e.id !== eq.id && TYPES_SERRURES.includes(e.type) && (transfoRattacheSerrure(e, eqs) || {}).id === T.id);
+}
 // Symbole de clé (plaques d'ordre de service) : carré vert, rond = absente, rond barré = libre, point plein = prisonnière.
 function dessinerCleSchema(ctx, x, y, sr, cote = "gauche") {
   const V = "#1E8449", s = 11;
@@ -4303,6 +4418,7 @@ function buildTransformateurSchema({ sec = false, classeIsolation = null, deuxSe
     identification: [
       { key: "repere", label: "Repère / Nom de l'équipement" },
       { key: "typeIsolation", label: "Type d'isolation", options: LISTE_TYPE_ISOLATION_TDY },
+      ...(!sec ? [{ key: "typeDielectrique", label: "Type de diélectrique", options: LISTE_DIELECTRIQUE_TDY }] : []),
       { key: "numeroSerie", label: "Numéro de série" },
       { key: "marque", label: "Marque", options: LISTE_MARQUE_TDY }, { key: "anneeMiseEnService", label: "Année de mise en service" },
       { key: "puissance", label: "Puissance (KVA)", numeric: true }, { key: "tensionPrimaire", label: "Tension primaire (KV)", numeric: true },
@@ -4662,6 +4778,7 @@ const SCHEMAS = {
     identification: [
       { key: "repere", label: "Repère / Nom de l'équipement" },
       { key: "transformateurAssocie", label: "Transformateur associé (repère)" },
+      { key: "typeDielectrique", label: "Type de diélectrique (repris du transformateur — vide = huile minérale)", options: LISTE_DIELECTRIQUE_TDY },
       { key: "laboratoire", label: "Laboratoire" }, { key: "datePrelevement", label: "Date de prélèvement" },
       { key: "pointPrelevement", label: "Point de prélèvement", options: ["Point haut", "Vanne basse", "DMCR", "DGPT2", "Bucholtz", "Autre"] },
       { key: "temperatureHuile", label: "Température de l'huile (°C)", numeric: true },
@@ -5392,7 +5509,7 @@ function repairEquipementControles(eq) {
       const cur = res[k];
       if (!cur || !cur.fields || cur.fields.realise !== "OUI") return;
       const cl = classerResultatHuile(eq, k, cur.fields);
-      if (!cl) return;
+      if (!cl) { if (cur.etatAuto && cur.etat !== "Conforme") { res[k] = { ...cur, etat: "Conforme", etatAuto: false }; change = true; } return; } // plus de seuil applicable (changement de diélectrique)
       const manuel = cur.etat && cur.etat !== "Conforme" && !cur.etatAuto;
       if (manuel) return;
       const cible = ETAT_PAR_RANG_HUILE[cl.rang];
@@ -16783,16 +16900,46 @@ function SerruresPanel({ eq, update, allEquipements = [] }) {
   const set = (next) => update({ ...eq, serrures: next });
   const maj = (id, patch) => set(liste.map((x) => (x.id === id ? { ...x, ...patch } : x)));
   const organes = organesSerrure(eq.type);
-  const chaines = useMemo(() => chainesInterverrouillage(allEquipements.some((e) => e.id === eq.id) ? allEquipements.map((e) => (e.id === eq.id ? eq : e)) : [...allEquipements, eq]), [allEquipements, eq]);
+  const eqsSite = useMemo(() => (allEquipements.some((e) => e.id === eq.id) ? allEquipements.map((e) => (e.id === eq.id ? eq : e)) : [...allEquipements, eq]), [allEquipements, eq]);
+  const chaines = useMemo(() => chainesInterverrouillage(eqsSite), [eqsSite]);
+  // Clés des équipements rattachés au même transformateur, pas encore présentes sur cette fiche : proposées en un appui.
+  const rattaches = useMemo(() => equipementsRattachesSerrure(eq, eqsSite), [eq, eqsSite]);
+  const propositions = useMemo(() => {
+    const ici = new Set(liste.map((sr) => cleSerrure(sr.cle)).filter(Boolean));
+    const vues = new Map();
+    rattaches.forEach((e) => (e.serrures || []).forEach((sr) => {
+      const k = cleSerrure(sr.cle);
+      const dispo = (x) => x.etat === "Prisonnière" || x.etat === "Libre";
+      if (!k || ici.has(k) || (vues.has(k) && (dispo(vues.get(k).sr) || !dispo(sr)))) return; // on cite de préférence la serrure où se trouve la clé
+      const ch = chaines.find((c) => c.clesNorm && c.clesNorm.has(k));
+      const presente = ch ? ch.serrures.some((x) => cleSerrure(x.sr.cle) === k && (x.sr.etat === "Prisonnière" || x.sr.etat === "Libre")) : false;
+      vues.set(k, { k, sr, eq: e, etat: presente ? "Absente" : "Prisonnière" });
+    }));
+    return [...vues.values()];
+  }, [liste, rattaches, chaines]);
+  const clesRattachees = [...new Set(rattaches.flatMap((e) => (e.serrures || []).map((sr) => String(sr.cle || "").trim()).filter(Boolean)))];
   const lab = { fontSize: 10.5, color: "#5B6B7D", marginBottom: 3 };
   const SYMB = { "Prisonnière": "●", "Libre": "⦸", "Absente": "○" };
   return (
     <Card style={{ marginBottom: 14 }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
         <SectionTitle>Interverrouillage — serrures et clés</SectionTitle>
-        <datalist id={"cles-site-" + eq.id}>{[...new Set(chaines.flatMap((c) => c.cles))].map((k) => <option key={k} value={k} />)}</datalist>
+        <datalist id={"cles-site-" + eq.id}>{[...new Set([...clesRattachees, ...chaines.flatMap((c) => c.cles)])].map((k) => <option key={k} value={k} />)}</datalist>
         <button onClick={() => set([...liste, { id: uid(), cle: "", organe: organes[0], marque: "", numero: "", etat: "Prisonnière" }])} style={btnGhost(BRAND.blue)}><Plus size={13} /> Ajouter une serrure</button>
       </div>
+      {propositions.length > 0 && (
+        <div style={{ border: "1px solid #CFE0F3", background: "#F2F7FD", borderRadius: 10, padding: "8px 10px", marginBottom: 8 }}>
+          <div style={{ fontSize: 11.5, fontWeight: 700, color: "#0A5DA8", marginBottom: 6 }}>Clés des équipements rattachés au même transformateur</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {propositions.map((p) => (
+              <button key={p.k} type="button" onClick={() => set([...liste, { id: uid(), cle: String(p.sr.cle).trim(), organe: organes[0], marque: p.sr.marque || "", numero: p.sr.numero || "", etat: p.etat }])}
+                style={{ ...btnGhost(BRAND.blue), justifyContent: "flex-start", textAlign: "left", padding: "6px 10px", fontSize: 12, fontWeight: 500, lineHeight: 1.4, whiteSpace: "normal" }}>
+                <Plus size={13} style={{ flexShrink: 0 }} /> <span><b>{String(p.sr.cle).trim()}</b> — utilisée sur {nomEqSerrure(p.eq)} ({p.eq.type}, {String(p.sr.organe || "organe non précisé").toLowerCase()}, {String(p.sr.etat || "—").toLowerCase()}) · ajoutée ici « {p.etat.toLowerCase()} »</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {!liste.length && <div style={{ fontSize: 12, color: "#8B96A3" }}>Aucune serrure saisie. Ajoutez chaque serrure avec le repère de sa clé (O1, S1…) : les serrures de même repère sur le site forment la chaîne de consignation.</div>}
       {liste.map((sr) => {
         const ch = chaines.find((c) => c.clesNorm && c.clesNorm.has(cleSerrure(sr.cle)));
@@ -16801,7 +16948,7 @@ function SerruresPanel({ eq, update, allEquipements = [] }) {
         return (
           <div key={sr.id} style={{ border: "1px solid #E2E6EB", borderRadius: 10, padding: 10, marginBottom: 8, background: "#FAFBFC" }}>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 8 }}>
-              <div><div style={lab}>Repère de la clé</div><input value={sr.cle || ""} onChange={(e) => maj(sr.id, { cle: e.target.value })} placeholder="ex. O1" style={inputStyle} /></div>
+              <div><div style={lab}>Repère de la clé</div><input list={"cles-site-" + eq.id} value={sr.cle || ""} onChange={(e) => maj(sr.id, { cle: e.target.value })} placeholder="ex. O1" style={inputStyle} /></div>
               <div style={{ gridColumn: "span 2" }}><div style={lab}>Organe verrouillé</div><Select value={sr.organe || ""} onChange={(e) => maj(sr.id, { organe: e.target.value })}>{organes.map((o) => <option key={o} value={o}>{o}</option>)}</Select></div>
               <div><div style={lab}>État en exploitation normale</div><Select value={sr.etat || "Prisonnière"} onChange={(e) => maj(sr.id, { etat: e.target.value })}>{LISTE_ETAT_CLE.map((o) => <option key={o} value={o}>{SYMB[o]}  {o}</option>)}</Select></div>
               <div><div style={lab}>Marque / référence serrure</div><input value={sr.marque || ""} onChange={(e) => maj(sr.id, { marque: e.target.value })} placeholder="ex. Ronis 1234" style={inputStyle} /></div>
@@ -18281,6 +18428,9 @@ function analyserAnomaliesEquipement(eq, contexte) {
       return;
     }
     if (eq.type === "Analyse d'huile" && sec.key === "resultats") {
+      const dielA = dielectriqueAnalyse(eq);
+      if (dielA !== "Huile minérale" && dielA !== "Ester synthétique" && sec.items.some((item) => ["rigidite_dielectrique", "teneur_eau", "acidite", "facteur_dissipation", "tension_interfaciale"].includes(item.key) && (eq.controles[sec.key][item.key] || {}).fields?.realise === "OUI"))
+        ajouter(`${dielA === "Non connu" ? "Type de diélectrique non connu" : `Liquide isolant : ${dielA.toLowerCase()}`} — les seuils CEI 60422 (huile minérale) ne s'appliquent pas : rigidité, teneur en eau et acidité ne sont pas classées automatiquement et sont à apprécier d'après les limites indiquées par le laboratoire.`, 0, "info_reglage", "diélectrique");
       sec.items.forEach((item) => {
         const v = eq.controles[sec.key][item.key];
         if (v.fields.realise !== "OUI") return;
@@ -18290,9 +18440,9 @@ function analyserAnomaliesEquipement(eq, contexte) {
           const f = item.fields.find((x) => x.key === "valeur" || x.key === "conclusion");
           const val = f ? `${v.fields[f.key]}${f.unit ? " " + f.unit : ""}`.replace(".", ",") : "";
           const suiteAction = v.action ? ` — ${actionCourte(v.action)}` : "";
-          const phrase = item.key === "analyse_gaz_dissous" ? `Analyse des gaz dissous : conclusion « ${val} » du laboratoire (interprétation CEI 60599)${suiteAction}.`
+          const phrase = item.key === "analyse_gaz_dissous" ? `Analyse des gaz dissous : conclusion « ${val} » du laboratoire (${dielA === "Huile minérale" ? "interprétation CEI 60599" : "interprétation du laboratoire"})${suiteAction}.`
             : item.key === "aspect_couleur" ? `Aspect de l'huile : ${String(val).toLowerCase()}${suiteAction}.`
-            : `${item.label} : ${val} — ${cl.rang === 2 ? "mauvais" : "moyen"} (${cl.repere})${suiteAction}.`;
+            : `${item.label} : ${val} — ${cl.classe === "Hors limite" ? "hors limite" : cl.rang === 2 ? "mauvais" : "moyen"} (${cl.repere})${suiteAction}.`;
           ajouter(phrase, Math.max(cl.rang, rangEtat), actionCorrective(v.action) ? "corrige" : cl.categorie, item.label.toLowerCase());
         } else if (rangEtat > 0) {
           const info = detailAnomalieItem(item, v);
@@ -18593,6 +18743,7 @@ const RECO_PAR_CATEGORIE = {
   isolement: (s) => `Rechercher la cause de la baisse d'isolement et refaire la mesure (${s}).`,
   enroulements: (s) => `Faire contrôler les enroulements et le changeur de prises (${s}).`,
   huile: (s) => `Réaliser une analyse complémentaire de l'huile (${s}).`,
+  liquide_ester: (s) => `Confirmer par un second prélèvement, puis traiter ou remplacer le liquide isolant selon l'avis du laboratoire ou du fabricant du liquide (${s}).`,
   huile_physique: (s) => `Traiter l'huile (filtration / séchage) après confirmation par un second prélèvement ; rechercher l'entrée d'humidité (${s}).`,
   huile_chimique: (s) => `Régénérer ou remplacer l'huile après confirmation par un second prélèvement ; contrôler la présence de boues (${s}).`,
   huile_surveillance: (s) => `Rapprocher la prochaine analyse d'huile et contrôler les paramètres liés (${s}).`,
@@ -19424,7 +19575,12 @@ const EquipementCard = React.memo(function EquipementCard({ eq, update, remove, 
                     const transfosHuile = allEquipements.filter((e) => e.type === "Transformateur" && e.identification.typeIsolation !== "Sec (résine/enrobé)" && e.id !== eq.id);
                     return (
                       <Field key={f.key} label={f.label}>
-                        <Select value={eq.identification[f.key] || ""} onChange={(e2) => setIdentification(f.key, e2.target.value)}>
+                        <Select value={eq.identification[f.key] || ""} onChange={(e2) => {
+                          const v = e2.target.value, t = transfosHuile.find((x) => (x.identification.repere || x.id) === v);
+                          const d = t && t.identification.typeDielectrique;
+                          if (d) update(repairEquipementControles({ ...eq, identification: { ...eq.identification, [f.key]: v, typeDielectrique: d } }));
+                          else setIdentification(f.key, v);
+                        }}>
                           <option value="">— Choisir un transformateur —</option>
                           {transfosHuile.map((t) => <option key={t.id} value={t.identification.repere || t.id}>{t.identification.repere || "Transformateur sans repère"}</option>)}
                         </Select>
@@ -19455,6 +19611,7 @@ const EquipementCard = React.memo(function EquipementCard({ eq, update, remove, 
                     ) : (
                       <TextInput value={eq.identification[f.key] || ""} onChange={(e) => setIdentification(f.key, e.target.value)} />
                     )}
+                    {f.key === champModeleType(eq.type) && (() => { const pg = plageGammeConstructeur(eq); return pg ? <div style={{ fontSize: 10.5, color: "#8B96A3", marginTop: 4 }}>Gamme constructeur {pg.gamme} : {pg.plage}</div> : null; })()}
                   </Field>
                   );
                   // Le local se choisit juste à côté du nom / repère de l'équipement (même ligne de la grille).
@@ -27927,7 +28084,7 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
               new DOCX.TextRun({ text: "•  " + item.label.replace(/\s*\(.*\)\s*$/, "") + " : ", bold: true, size: 16, color: DOCX_DARK }),
               new DOCX.TextRun({ text: EXPLICATIF_ANALYSE_HUILE[item.key], size: 16, color: "3E4A5C" }),
             ] })),
-            new DOCX.Paragraph({ spacing: { before: 60, after: 0 }, children: [new DOCX.TextRun({ text: METHODE_ANALYSE_HUILE, italics: true, size: 15, color: "5B6B7D" })] }),
+            new DOCX.Paragraph({ spacing: { before: 60, after: 0 }, children: [new DOCX.TextRun({ text: methodeAnalyseHuile(eq), italics: true, size: 15, color: "5B6B7D" })] }),
           ];
           elements.push(docxTable({ width: { size: W, type: DOCX.WidthType.DXA }, columnWidths: [W], borders: { ...docxToutesAucune(), insideHorizontal: a, insideVertical: a },
             rows: [new DOCX.TableRow({ cantSplit: faites.length <= 8, children: [new DOCX.TableCell({ width: { size: W, type: DOCX.WidthType.DXA }, shading: { type: DOCX.ShadingType.CLEAR, fill: "EEF4FB" },
