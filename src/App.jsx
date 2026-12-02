@@ -6737,9 +6737,15 @@ function ChoixLocalEquipement({ eq, locaux, update, listId }) {
     </>
   );
 }
-function Combo({ value, onChange, options, listId, style, placeholder, numeric, onBlur, multiline = false, className, dictee = false }) {
-  const [open, setOpen] = useState(false);
+function Combo({ value, onChange, options, listId, style, placeholder, numeric, onBlur, multiline = false, className, dictee = false, abrege = null }) {
+  const [open, setOpenBrut] = useState(false);
+  const [aDroite, setADroite] = useState(false);
   const ref = useRef(null);
+  // À l'ouverture : la liste s'aligne à droite de la case si elle déborderait de l'écran (cases étroites en bord de grille).
+  const setOpen = (o) => {
+    if (o && ref.current && typeof window !== "undefined") { const r = ref.current.getBoundingClientRect(), larg = Math.min(280, window.innerWidth * 0.9); setADroite(r.left + larg > window.innerWidth - 8); }
+    setOpenBrut(o);
+  };
   useEffect(() => {
     function onDocPointer(e) {
       if (ref.current && !ref.current.contains(e.target)) setOpen(false);
@@ -6771,7 +6777,7 @@ function Combo({ value, onChange, options, listId, style, placeholder, numeric, 
         data-combo="1"
         type={numeric ? "number" : "text"}
         step={numeric ? "any" : undefined}
-        value={value ?? ""}
+        value={!open && abrege && value ? abrege(value) : value ?? ""}
         onChange={(e) => onChange(e.target.value)}
         onFocus={() => setOpen(true)}
         onBlur={() => { setTimeout(() => setOpen(false), 120); if (onBlur) onBlur(); }}
@@ -6782,7 +6788,8 @@ function Combo({ value, onChange, options, listId, style, placeholder, numeric, 
       {dictee && multiline && !numeric && <BoutonDicteeTexte valeur={value} onChange={onChange} />}
       {open && filtered.length > 0 && (
         <div style={{
-          position: "absolute", top: "calc(100% + 3px)", left: 0, right: 0, zIndex: 300,
+          // Largeur du contenu (au moins celle de la case, au plus 280 px / 90 % de l'écran) : plus de mots coupés lettre par lettre dans une case étroite.
+          position: "absolute", top: "calc(100% + 3px)", left: aDroite ? "auto" : 0, right: aDroite ? 0 : "auto", minWidth: "100%", width: "max-content", maxWidth: "min(280px, 90vw)", zIndex: 300,
           background: "#FFFFFF", border: "1px solid #D8DEE5", borderRadius: 8,
           boxShadow: "0 12px 28px rgba(0,0,0,0.18)", maxHeight: 230, overflowY: "auto",
         }}>
@@ -8598,6 +8605,9 @@ function PastilleCalcul({ texte, etat = null, seuil = false, vide = false }) {
   return <span style={{ fontSize: 11.5, borderRadius: 999, ...st }}>{texte}</span>;
 }
 const DOCX_ETAT_COULEURS_ECRAN = { ok: { bord: "#0F8A5F", fond: "#F0FBF6" }, warning: { bord: "#B5730A", fond: "#FDF3E3" }, bad: { bord: "#C0392B", fond: "#FDF1F0" } };
+// Abréviation affichée dans une case étroite de la grille par phase (la valeur enregistrée et imprimée reste complète).
+const ABREGES_GRILLE = { "Inductif": "Ind.", "Capacitif": "Cap.", "Résistif": "Rés." };
+const abregeValeurGrille = (v) => ABREGES_GRILLE[v] || v;
 // lignes : [{ libelle, unite, cellules: [L1, L2, L3] }] ; mono : une seule colonne « Phase ».
 function GrilleSaisiePhases({ lignes, mono = false }) {
   const n = mono ? 1 : 3;
@@ -8771,7 +8781,7 @@ function ControlRow({ item, value, onChange, idPrefix, toleranceOverride, valeur
       return <div style={{ height: 40, borderRadius: 8, background: "#EEF4FB", color: "#0A5DA8", fontWeight: 700, fontSize: 13.5, display: "flex", alignItems: "center", justifyContent: "center" }}>{v === "" ? "—" : String(v).replace(".", ",")}</div>;
     }
     if (f.options) {
-      return <Combo value={fields[f.key]} onChange={(v) => setField(f.key, v)} options={typeof f.options === "function" ? f.options(fields) || [] : f.options} listId={`${idPrefix}-${item.key}-${f.key}`} style={{ width: "100%", height: 40, padding: "0 6px", fontSize: 13.5, fontWeight: 600, textAlign: "center", background: "#fff", border: "1.5px solid #CBD3DC" }} />;
+      return <Combo abrege={abregeValeurGrille} value={fields[f.key]} onChange={(v) => setField(f.key, v)} options={typeof f.options === "function" ? f.options(fields) || [] : f.options} listId={`${idPrefix}-${item.key}-${f.key}`} style={{ width: "100%", height: 40, padding: "0 2px", fontSize: 13, fontWeight: 600, textAlign: "center", background: "#fff", border: "1.5px solid #CBD3DC" }} />;
     }
     if (f.unit || MESURE_KEYS.includes(f.key) || fieldValidState(f.key)) {
       return <NumberWithUnit pleineLargeur value={fields[f.key]} unit={f.unit ? (fields[f.key + "Unite"] || f.unit) : ""} baseUnit={f.unit || undefined} onValueChange={(v) => setField(f.key, v)} onUnitChange={() => {}} validState={fieldValidState(f.key)} />;
