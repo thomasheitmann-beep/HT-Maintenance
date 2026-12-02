@@ -19191,6 +19191,15 @@ function ValeursHabituellesModele({ eq, update, allSites }) {
     </div>
   );
 }
+// Champs d'identification dont la valeur dépend de la marque (saisies manuelles proposées pour la même marque seulement).
+const CHAMPS_LIES_MARQUE = ["modele", "materiel", "typeDisjoncteur", "typeCellule", "referenceRelais"];
+function champMarqueLie(key, schema) {
+  const cles = new Set(((schema && schema.identification) || []).map((x) => x.key));
+  if (key === "referenceRelais" && cles.has("marqueRelais")) return "marqueRelais";
+  return cles.has("marque") ? "marque" : cles.has("fabricant") ? "fabricant" : null;
+}
+// Marque d'un équipement pour ce champ (référence du relais : marque du relais, à défaut celle de l'appareil).
+const marqueLiee = (e, key, champM) => { const id = (e && e.identification) || {}; return (champM === "marqueRelais" ? id.marqueRelais || id.marque : id[champM]) || ""; };
 const EquipementCard = React.memo(function EquipementCard({ eq, update, remove, removable = true, onDuplicate, locaux = [], allEquipements = [], allSites = [], caracteristiquesLibrary = {}, apprendreCaracteristique, remplacementsEnAttente = [], rapportDate = "", prochaineMaintenance = "" }) {
   const [open, setOpen] = useState(true);
   const schema = schemaFiltreeParNiveau(getSchema(eq), eq.niveauMaintenance);
@@ -19267,11 +19276,22 @@ const EquipementCard = React.memo(function EquipementCard({ eq, update, remove, 
       // comme une fonction plutôt qu'un tableau fixe — il faut la résoudre avant toute fusion.
       const optsResolues = typeof f.options === "function" ? f.options(eq.identification, { allSites, id: eq.id, type: eq.type }) : f.options;
       if (!optsResolues) return;
-      const apprises = (bibliothequePourType && bibliothequePourType[f.key]) || [];
+      let apprises = (bibliothequePourType && bibliothequePourType[f.key]) || [];
+      // Champ lié à la marque : une saisie manuelle n'est proposée que si elle figure sur un autre équipement du même type et de la même marque.
+      const champM = CHAMPS_LIES_MARQUE.includes(f.key) ? champMarqueLie(f.key, schema) : null;
+      const km = champM ? cleMarqueModeles(marqueLiee(eq, f.key, champM)) : "";
+      if (champM && km && apprises.length) {
+        const vus = new Set();
+        (allSites || []).forEach((st) => (st.equipements || []).forEach((e) => {
+          if (e.id === eq.id || e.type !== eq.type || cleMarqueModeles(marqueLiee(e, f.key, champM)) !== km) return;
+          const v = normModeleEq((e.identification || {})[f.key]); if (v) vus.add(v);
+        }));
+        apprises = apprises.filter((v) => vus.has(normModeleEq(v)));
+      }
       map[f.key] = apprises.length ? Array.from(new Set([...optsResolues, ...apprises])) : optsResolues;
     });
     return map;
-  }, [schema, bibliothequePourType, eq.identification, allSites]);
+  }, [schema, bibliothequePourType, eq.identification, eq.id, eq.type, allSites]);
 
   return (
     <Card>
