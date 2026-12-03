@@ -5715,6 +5715,39 @@ function emptyEquipement(type) {
     unitesEnBase: true, // valeurs enregistrées dans l'unité de base de chaque champ (voir UNIT_FAMILIES)
   };
 }
+// ===== Données du local recopiées sur ses équipements (température, régime de neutre BT) =====
+// Seules les cases vides sont remplies ; une valeur recopiée garde la trace « valeurLocal » pour suivre les changements du local
+// tant qu'elle n'a pas été modifiée à la main sur l'équipement (une saisie manuelle n'est jamais écrasée).
+function remplirControleDepuisLocal(eq, cleItem, valeur) {
+  const c = eq.controles || {};
+  const v = String(valeur ?? "").trim();
+  for (const sk of Object.keys(c)) {
+    const sec = c[sk];
+    if (!sec || Array.isArray(sec) || typeof sec !== "object" || !sec[cleItem] || !sec[cleItem].fields) continue;
+    const f = sec[cleItem].fields, cur = String(f.valeur ?? "").trim();
+    const auto = f.valeurLocal !== undefined && cur === String(f.valeurLocal);
+    if ((cur && !auto) || cur === v) return eq;
+    return { ...eq, controles: { ...c, [sk]: { ...sec, [cleItem]: { ...sec[cleItem], fields: { ...f, valeur: v, valeurLocal: v } } } } };
+  }
+  return eq;
+}
+const REGIME_BT_INVERSEUR = { "TN-S": "TNS", "TN-C": "TNC", "TT": "TT", "IT": "IT" };
+function remplirDepuisLocal(eq, local) {
+  if (!eq || !local) return eq;
+  let e = eq;
+  e = remplirControleDepuisLocal(e, "temperature_ups", normDecimal(local.temperature || ""));
+  const bt = regimesNeutreDuLocal(local).bt || "";
+  e = remplirControleDepuisLocal(e, "regime_neutre_normal", bt);
+  e = remplirControleDepuisLocal(e, "regime_neutre_secours", bt);
+  if ((e.identification || {}).transformateurSortie !== "Avec transformateur de sortie") e = remplirControleDepuisLocal(e, "regime_neutre_utilisation", bt);
+  const slt = REGIME_BT_INVERSEUR[regimeBTDuLocal(bt)] || "";
+  if (slt || !bt) { e = remplirControleDepuisLocal(e, "source1_regime_neutre", slt); e = remplirControleDepuisLocal(e, "source2_regime_neutre", slt); }
+  return e;
+}
+const remplirEquipementsDuLocal = (d, localId) => {
+  const local = (d.locaux || []).find((l) => l.id === localId);
+  return local ? { ...d, equipements: (d.equipements || []).map((e) => (e.localId === localId ? remplirDepuisLocal(e, local) : e)) } : d;
+};
 // Reprend un équipement existant (visite précédente) pour une nouvelle visite : conserve
 // l'identification (marque, modèle, calibre, TC...) mais repart de contrôles/mesures vierges.
 // Le lignageId est conservé pour permettre l'historique (taux de charge par exemple) d'une année sur l'autre.
@@ -6622,6 +6655,9 @@ function SiteNomAutocomplete({ nomValue, onChangeNom, onChangeClient, onChangeAd
 }
 // Saisie numérique au pavé décimal (iPhone / iPad : chiffres + virgule) : champ texte « inputMode decimal », la virgule
 // est convertie en point à la frappe (les valeurs restent enregistrées comme avant). Entiers (step 1) : pavé numérique.
+// Cases chiffrées des grilles : virgule française à l'affichage (la valeur reste enregistrée avec un point), police réduite au-delà de 4 caractères.
+const afficheVirgule = (v) => (v === null || v === undefined ? "" : String(v).replace(".", ","));
+const taillePoliceCase = (txt) => (String(txt || "").length > 4 ? 13 : 15);
 const normDecimal = (t) => String(t ?? "").replace(/,/g, ".").replace(/[^0-9.\-]/g, "");
 const propsDecimal = (onChange, entier = false) => ({
   type: "text", inputMode: entier ? "numeric" : "decimal", autoComplete: "off", autoCorrect: "off", spellCheck: false,
@@ -6726,7 +6762,7 @@ function ChoixLocalEquipement({ eq, locaux, update, listId }) {
   const choisir = (texte) => {
     const t = String(texte || "");
     const trouve = (locaux || []).find((l) => (l.nom || "Local sans nom").trim().toLowerCase() === t.trim().toLowerCase());
-    if (trouve) update({ ...eq, localId: trouve.id, localLibre: "" });
+    if (trouve) update(remplirDepuisLocal({ ...eq, localId: trouve.id, localLibre: "" }, trouve));
     else update({ ...eq, localId: "", localLibre: t });
   };
   const libre = !localDeEquipement(eq, locaux) && valeur.trim();
@@ -6775,6 +6811,7 @@ function Combo({ value, onChange, options, listId, style, placeholder, numeric, 
       ) : (
       <input
         data-combo="1"
+        autoCorrect="off" spellCheck={false}
         type={numeric ? "number" : "text"}
         step={numeric ? "any" : undefined}
         value={!open && abrege && value ? abrege(value) : value ?? ""}
@@ -6822,10 +6859,10 @@ function NumberWithUnit({ value, unit, onValueChange, onUnitChange, width, fontS
   if (pleineLargeur) {
     // Cellule de grille : champ seul (l'unité est choisie une fois pour la ligne).
     return (
-      <input {...propsDecimal(null)} enterKeyHint="next" value={affiche ?? ""}
+      <input {...propsDecimal(null)} enterKeyHint="next" value={afficheVirgule(affiche)}
         onChange={(e) => { const t = normDecimal(e.target.value); if (base) { setBrouillon(t); onValueChange(versUniteBase(t, unit || base, base)); } else onValueChange(t); }}
         onBlur={() => setBrouillon(null)}
-        style={{ ...inputStyle, height: 40, padding: "0 4px", fontSize: 15, fontWeight: 600, textAlign: "center", border: `1.5px solid ${validState ? borderColor : "#CBD3DC"}`, background: validState ? bgColor : "#fff" }} />
+        style={{ ...inputStyle, height: 40, padding: "0 2px", fontSize: taillePoliceCase(afficheVirgule(affiche)), fontWeight: 600, textAlign: "center", border: `1.5px solid ${validState ? borderColor : "#CBD3DC"}`, background: validState ? bgColor : "#fff" }} />
     );
   }
   return (
@@ -8583,8 +8620,8 @@ function verificationsCoherenceEquipement(eq, site) {
 function CelluleSaisieNombre({ value, onChange, validState }) {
   const etat = validState === "warn" ? "warning" : validState;
   const c = etat && DOCX_ETAT_COULEURS_ECRAN[etat];
-  return <input {...propsDecimal(null)} enterKeyHint="next" value={value ?? ""} onChange={(e) => onChange(normDecimal(e.target.value))}
-    style={{ ...inputStyle, height: 40, padding: "0 4px", fontSize: 15, fontWeight: 600, textAlign: "center", border: `1.5px solid ${c ? c.bord : "#CBD3DC"}`, background: c ? c.fond : "#fff" }} />;
+  return <input {...propsDecimal(null)} enterKeyHint="next" value={afficheVirgule(value)} onChange={(e) => onChange(normDecimal(e.target.value))}
+    style={{ ...inputStyle, height: 40, padding: "0 2px", fontSize: taillePoliceCase(afficheVirgule(value)), fontWeight: 600, textAlign: "center", border: `1.5px solid ${c ? c.bord : "#CBD3DC"}`, background: c ? c.fond : "#fff" }} />;
 }
 function CelluleSaisieCalc({ value }) {
   const vide = value === null || value === undefined || value === "" || Number.isNaN(value);
@@ -8786,7 +8823,12 @@ function ControlRow({ item, value, onChange, idPrefix, toleranceOverride, valeur
     if (f.unit || MESURE_KEYS.includes(f.key) || fieldValidState(f.key)) {
       return <NumberWithUnit pleineLargeur value={fields[f.key]} unit={f.unit ? (fields[f.key + "Unite"] || f.unit) : ""} baseUnit={f.unit || undefined} onValueChange={(v) => setField(f.key, v)} onUnitChange={() => {}} validState={fieldValidState(f.key)} />;
     }
-    return <input type="text" enterKeyHint="next" inputMode={/^(fp|cosphi)/.test(f.key) ? "decimal" : undefined} value={fields[f.key] ?? ""} onChange={(e) => setField(f.key, e.target.value)} style={{ ...inputStyle, height: 40, padding: "0 6px", fontSize: 15, fontWeight: 600, textAlign: "center", background: "#fff", border: "1.5px solid #CBD3DC" }} />;
+    if (/^(fp|cosphi)/.test(f.key)) {
+      // Cos φ / FP : même saisie que les autres cases chiffrées (pavé décimal, valeur enregistrée avec un point, affichée avec une virgule).
+      const aff = afficheVirgule(fields[f.key]);
+      return <input {...propsDecimal(null)} enterKeyHint="next" value={aff} onChange={(e) => setField(f.key, normDecimal(e.target.value))} style={{ ...inputStyle, height: 40, padding: "0 2px", fontSize: taillePoliceCase(aff), fontWeight: 600, textAlign: "center", background: "#fff", border: "1.5px solid #CBD3DC" }} />;
+    }
+    return <input type="text" enterKeyHint="next" value={fields[f.key] ?? ""} onChange={(e) => setField(f.key, e.target.value)} style={{ ...inputStyle, height: 40, padding: "0 6px", fontSize: 15, fontWeight: 600, textAlign: "center", background: "#fff", border: "1.5px solid #CBD3DC" }} />;
   };
   const uniteGrille = (g) => {
     const f = g.unite;
@@ -9552,10 +9594,14 @@ function RapportTab({ site, update }) {
   }
   // Régimes de neutre HTA et BT séparés ; « regimeNeutre » garde le texte combiné (compatibilité).
   function setRegimeLocal(id, cote, v) {
-    patchLocal(id, (l) => {
-      const r = { ...regimesNeutreDuLocal(l), [cote]: v };
-      return { regimeNeutreHTA: r.hta, regimeNeutreBT: r.bt, regimeNeutre: [r.hta, r.bt].filter(Boolean).join(" / ") };
+    update((d) => {
+      const d2 = { ...d, locaux: d.locaux.map((l) => { if (l.id !== id) return l; const r = { ...regimesNeutreDuLocal(l), [cote]: v }; return { ...l, regimeNeutreHTA: r.hta, regimeNeutreBT: r.bt, regimeNeutre: [r.hta, r.bt].filter(Boolean).join(" / ") }; }) };
+      return cote === "bt" ? remplirEquipementsDuLocal(d2, id) : d2;
     });
+  }
+  // Température du local (relevée à chaque visite) : recopiée dans les cases vides des équipements du local.
+  function setTemperatureLocal(id, v) {
+    update((d) => remplirEquipementsDuLocal({ ...d, locaux: d.locaux.map((l) => (l.id === id ? { ...l, temperature: normDecimal(v) } : l)) }, id));
   }
   const setEnsemble = (id, k, v) => patchLocal(id, (l) => ({ ensemble61439: { ...(l.ensemble61439 || {}), [k]: v } }));
   function removeLocal(id) {
@@ -9790,6 +9836,10 @@ function RapportTab({ site, update }) {
                   {LISTE_TYPE_DECOUPLAGE_HTA.map((t) => <option key={t} value={t}>{t}</option>)}
                 </Select>
                 <div style={{ fontSize: 10.5, color: "#8B96A3", marginTop: 4 }}>Choix à faire en adéquation avec la norme du poste ci-dessus — repris automatiquement sur le relais de protection du Disjoncteur/Interrupteur HTA de ce local.</div>
+              </Field>
+              <Field label="Température du local (°C)">
+                <TextInput {...propsDecimal(null)} value={afficheVirgule(l.temperature || "")} onChange={(e) => setTemperatureLocal(l.id, e.target.value)} placeholder="relevée à cette visite" />
+                <div style={{ fontSize: 10.5, color: "#8B96A3", marginTop: 4 }}>Recopiée, avec le régime de neutre BT, dans les cases vides des équipements de ce local (onduleurs, chargeurs, inverseurs).</div>
               </Field>
               <Field label="Type de poste">
                 <Combo value={l.typeDePoste} onChange={(v) => setLocalField(l.id, "typeDePoste", v)} options={LISTE_TYPE_POSTE} listId={`${l.id}-typeposte`} />
@@ -20934,8 +20984,8 @@ function SiteDetail({ site, allSites, update, onBack, onDelete, onPrint, onPrint
   const remainingConv = EQUIPMENT_TYPES_CONVERSION;
 
   function addEquipmentType(type) {
-    const eq = emptyEquipement(type);
-    if (site.locaux && site.locaux.length) eq.localId = site.locaux[0].id;
+    let eq = emptyEquipement(type);
+    if (site.locaux && site.locaux.length) { eq.localId = site.locaux[0].id; eq = remplirDepuisLocal(eq, site.locaux[0]); }
     update((d) => ({ ...d, equipements: [...d.equipements, { ...eq, ordre: (d.equipements.length + 1) * 10 }] }));
     setActiveTab(eq.id);
     setAddMenuOpenHTA(false);
@@ -20962,7 +21012,7 @@ function SiteDetail({ site, allSites, update, onBack, onDelete, onPrint, onPrint
     const local = (site.locaux || []).find((l) => nomLocal && l.nom === nomLocal) || (!nomLocal && eq.localLibre ? null : (site.locaux || [])[0]);
     if (local) { eq.localId = local.id; eq.localLibre = ""; }
     eq.ordre = (site.equipements.length + 1) * 10;
-    update((d) => ({ ...d, equipements: [...d.equipements, eq] }));
+    update((d) => ({ ...d, equipements: [...d.equipements, local ? remplirDepuisLocal(eq, local) : eq] }));
     setActiveTab(eq.id);
     setScannerRMP(false);
   }
@@ -20973,7 +21023,7 @@ function SiteDetail({ site, allSites, update, onBack, onDelete, onPrint, onPrint
       const eq = dupliquerEquipementPourNouvelleVisite(source);
       if (site.locaux && site.locaux.length && !eq.localLibre) eq.localId = site.locaux[0].id;
       eq.ordre = (site.equipements.length + 1 + i) * 10;
-      return eq;
+      return remplirDepuisLocal(eq, (site.locaux || []).find((l) => l.id === eq.localId));
     });
     update((d) => ({ ...d, equipements: [...d.equipements, ...nouveaux] }));
     setActiveTab(nouveaux[0].id);
@@ -32185,14 +32235,14 @@ function AppPrincipale({ currentUser, onLogout }) {
     fresh.client = source.client;
     fresh.local = source.local;
     fresh.emailEnvoi = source.emailEnvoi || "";
-    fresh.locaux = (source.locaux || []).map((l) => ({ ...l, id: uid() }));
+    fresh.locaux = (source.locaux || []).map((l) => ({ ...l, id: uid(), temperature: "" })); // température : relevée à chaque visite
     const localIdMap = {};
     (source.locaux || []).forEach((l, i) => { localIdMap[l.id] = fresh.locaux[i] ? fresh.locaux[i].id : ""; });
     const equipementsSource = equipementIds ? (source.equipements || []).filter((eq) => equipementIds.includes(eq.id)) : (source.equipements || []);
     fresh.equipements = equipementsSource.map((eq) => {
       const copy = dupliquerEquipementPourNouvelleVisite(eq);
       copy.localId = localIdMap[eq.localId] || (copy.localLibre ? "" : (fresh.locaux[0] ? fresh.locaux[0].id : ""));
-      return copy;
+      return remplirDepuisLocal(copy, fresh.locaux.find((l) => l.id === copy.localId));
     });
     setSites((prev) => [fresh, ...prev]);
     setSelectedId(fresh.id);
