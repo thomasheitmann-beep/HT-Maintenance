@@ -7450,6 +7450,7 @@ function CourbeDechargeDonnees({ eq, update }) {
         </div>
       ) : null}
       {apercu && <img src={apercu.dataUrl} alt="Courbe de décharge" style={{ width: "100%", maxWidth: 640, display: "block", margin: "12px auto 0", border: "1px solid #E2E6EB", borderRadius: 10, background: "#FFFFFF" }} />}
+      {(() => { let a = null; try { a = apercu ? analyseCourbeDecharge(eq) : null; } catch (err) { a = null; } return a && a.sousSeuil && a.horsAffichage ? <div style={{ fontSize: 11.5, color: "#B5730A", textAlign: "center", marginTop: 4 }}>Passage sous le seuil bas après la partie affichée (vers {Math.round(a.tPassage)} min) : signalé dans les constats.</div> : null; })()}
       {ouvert && <CourbeDechargeModal eq={eq} onFermer={() => setOuvert(false)} onValider={(donnees) => { update({ ...eq, courbeDechargeDonnees: donnees }); setOuvert(false); }} />}
     </div>
   );
@@ -15138,7 +15139,8 @@ function genererCourbeDeclenchementRelais(eq, s) {
     const { canvas, ctx } = canevasSchema(w, h);
     const x0 = 62, x1 = w - 24, y0 = 64, y1 = h - 44;
     const Mmin = 1, Mmax = 20;
-    const Ms = []; for (let i = 0; i <= 120; i++) Ms.push(Math.pow(10, Math.log10(1.1) + (i / 120) * (Math.log10(Mmax) - Math.log10(1.1))));
+    const M0 = cei ? demarrageCourbeRelais(eq, s) * 1.0001 : 1.1;
+    const Ms = []; for (let i = 0; i <= 120; i++) Ms.push(Math.pow(10, Math.log10(M0) + (i / 120) * (Math.log10(Mmax) - Math.log10(M0))));
     const tolS = (M) => { const t = toleranceEssaiSeuil(eq, s, M); return t ? { min: enSecondes(t.min, t.unite), max: enSecondes(t.max, t.unite) } : null; };
     const mesures = pointsMesuresSeuil(s);
     const valeurs = [...Ms.map(tAt), ...Ms.map((M) => (tolS(M) || {}).max), ...Ms.map((M) => (tolS(M) || {}).min), ...mesures.flatMap((p) => p.valeurs)].filter((v) => v > 0 && isFinite(v));
@@ -15213,7 +15215,15 @@ function etagesCourbeRelais(eq, groupe) {
     .sort((a, b) => a.R - b.R);
 }
 // Temps d'un seuil à un courant primaire donné : courbe inverse à partir de 1,1 × le réglage, temps constant au-delà du réglage.
-function tempsEtageCourbe(e, I, eq) { return I <= e.R * (e.cei ? 1.1 : 1.00001) ? null : tempsAvecPlafondRelais(eq, e.s, e.cei ? I / e.R : null); }
+function tempsEtageCourbe(e, I, eq) { return I <= e.R * demarrageCourbeRelais(eq, e.s) ? null : tempsAvecPlafondRelais(eq, e.s, e.cei ? I / e.R : null); }
+// Seuil de démarrage d'une courbe tracée (multiple du réglage) : celui du profil constructeur (Sepam 1,2 × pour les courbes CEI,
+// MiCOM 1,1 ×, VIP 1 ×), comme pour les tolérances d'essai et l'étude ; 1,1 × sans profil connu ; temps constant : dès le réglage.
+function demarrageCourbeRelais(eq, s) {
+  if (!estSeuilCEI(s)) return 1.00001;
+  const prof = eq ? profilRelais(eq.identification) : null;
+  const dm = prof && typeof prof.demarrage === "function" ? prof.demarrage(s.fields.courbe) : 1.1;
+  return Math.max(1.0001, numOf(dm) || 1.1);
+}
 // Temps attendu avec le plafond du profil constructeur (Sepam série 20/40, VIP400/410 : temps figé au-delà de 20 × Is) ;
 // sans profil connu, formule CEI prolongée (le comportement au-delà de 20 × dépend du constructeur).
 function tempsAvecPlafondRelais(eq, s, M) {
@@ -15229,7 +15239,7 @@ function seuilsMasquesRelais(eq) {
     if (etages.length < 2) return;
     const Rmax = Math.max(...etages.map((e) => e.R));
     etages.forEach((b) => {
-      const I0 = b.R * (b.cei ? 1.1 : 1.0001), I1 = Math.max(20 * b.R, 4 * Rmax);
+      const I0 = b.R * demarrageCourbeRelais(eq, b.s), I1 = Math.max(20 * b.R, 4 * Rmax);
       const Is = Array.from({ length: 60 }, (_, i) => Math.pow(10, Math.log10(I0 * 1.001) + (i / 59) * (Math.log10(I1) - Math.log10(I0 * 1.001))));
       const a = etages.find((x) => x !== b && Is.every((I) => { const tb = tempsEtageCourbe(b, I, eq), ta = tempsEtageCourbe(x, I, eq); return tb !== null && ta !== null && ta < tb; }));
       if (a) out.push({ b, a });
@@ -15249,7 +15259,7 @@ function genererCourbeFamilleRelais(eq, groupe) {
     const Rmin = etages[0].R, Rmax = etages[etages.length - 1].R;
     const Imin = Rmin * 0.8, Imax = Math.max(20 * Rmin, 4 * Rmax);
     const ech = []; for (let i = 0; i <= 320; i++) ech.push(Math.pow(10, Math.log10(Imin) + (i / 320) * (Math.log10(Imax) - Math.log10(Imin))));
-    etages.forEach((e) => ech.push(e.R * (e.cei ? 1.1001 : 1.0001), e.R * (e.cei ? 1.102 : 1.002)));
+    etages.forEach((e) => { const dm = demarrageCourbeRelais(eq, e.s); ech.push(e.R * dm * 1.0001, e.R * dm * 1.002); });
     ech.sort((a, b) => a - b);
     const pts = ech.map((I) => { const a = actif(I); return a ? { I, t: a.t, e: a.e, tol: tolS(a.e, I) } : null; }).filter(Boolean);
     // Courbe propre de chaque seuil (y compris la partie masquée par un seuil plus rapide) et sa plage de tolérance.
@@ -18639,7 +18649,7 @@ function analyserAnomaliesEquipement(eq, contexte) {
       const rangD = ponctuel ? 1 : a.tPassage < a.total / 2 ? 2 : 1;
       const quand = a.enMinutes ? `${a.tPassage < 0.05 ? "dès le début de" : `dès ${fr1(a.tPassage, a.tPassage < 10 ? 1 : 0)} min d'`}essai` : `à la mesure n° ${a.indexPassage} sur ${a.n}`;
       const duree = a.enMinutes ? (ponctuel ? `creux ponctuel de ${Math.max(1, Math.round(a.dureeSous * 60))} s` : `environ ${fr1(a.dureeSous, a.dureeSous < 10 ? 1 : 0)} min sous le seuil sur ${fr1(a.total, a.total < 10 ? 1 : 0)} min`) : "";
-      ajouter(`Courbe de décharge : tension sous le seuil bas de fin de décharge (${fr1(a.seuil)} V) ${quand}, minimum ${fr1(a.min)} V${duree ? ", " + duree : ""}.`, rangD, ponctuel ? "batterie_decharge_ponctuel" : "batterie_decharge", "batterie");
+      ajouter(`Courbe de décharge : tension sous le seuil bas de fin de décharge (${fr1(a.seuil)} V) ${quand}${a.horsAffichage ? " (après la partie affichée du graphique)" : ""}, minimum ${fr1(a.min)} V${duree ? ", " + duree : ""}.`, rangD, ponctuel ? "batterie_decharge_ponctuel" : "batterie_decharge", "batterie");
     }
   }
   // Interverrouillage : contrôle des serrures et des clés
@@ -26072,7 +26082,8 @@ function analyseCourbeDecharge(eq) {
   const tPassage = i0 === 0 ? ts[0] : ts[i0 - 1] + ((p.seuilBas - v[i0 - 1]) / (v[i0] - v[i0 - 1])) * (ts[i0] - ts[i0 - 1]);
   let dureeSous = 0;
   for (let i = 1; i < n; i++) if (v[i] < p.seuilBas || v[i - 1] < p.seuilBas) dureeSous += (ts[i] - ts[i - 1]) * (v[i] < p.seuilBas && v[i - 1] < p.seuilBas ? 1 : 0.5);
-  return { sousSeuil: true, enMinutes, tPassage, dureeSous, total, min: Math.min(...v), seuil: p.seuilBas, indexPassage: i0 + 1, n };
+  const horsAffichage = !!(enMinutes && p.dureeAfficheeMin && tPassage > p.dureeAfficheeMin); // passage après la partie affichée du graphique
+  return { sousSeuil: true, enMinutes, tPassage, dureeSous, total, min: Math.min(...v), seuil: p.seuilBas, indexPassage: i0 + 1, n, horsAffichage };
 }
 function parametresCourbeDecharge(eq) {
   const d = eq && eq.courbeDechargeDonnees;
@@ -27901,8 +27912,11 @@ function docxCourbeDecharge(eq) {
   const params = parametresCourbeDecharge(eq);
   const graphique = params ? genererGraphiqueCourbeDecharge(params) : null;
   const imgTracee = graphique ? docxImage(graphique.dataUrl, 580, Math.round((580 * graphique.hauteur) / graphique.largeur)) : null;
+  let aD = null; try { aD = imgTracee ? analyseCourbeDecharge(eq) : null; } catch (e) { aD = null; }
+  const noteHors = aD && aD.sousSeuil && aD.horsAffichage ? new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { after: 80 }, children: [new DOCX.TextRun({ text: `Passage sous le seuil bas après la partie affichée (vers ${String(Math.round(aD.tPassage)).replace(".", ",")} min) : voir les constats.`, italics: true, size: 15, color: "B5730A" })] }) : null;
   const contenus = [
-    ...(imgTracee ? [new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { after: 80 }, children: [imgTracee] })] : []),
+    ...(imgTracee ? [new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { after: noteHors ? 20 : 80 }, children: [imgTracee] })] : []),
+    ...(noteHors ? [noteHors] : []),
     ...(eq.courbeDechargeFiles || []).map((f) => {
       if (f.isPdf) return new DOCX.Paragraph({ spacing: { after: 40 }, children: [new DOCX.TextRun({ text: "Pièce jointe (PDF) : " + (f.name || "document.pdf"), size: 16, color: DOCX_BLUE, italics: true })] });
       const [largeur, hauteur] = dimensionsCourbe(f);
