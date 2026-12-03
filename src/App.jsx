@@ -15058,6 +15058,10 @@ function deriveTempsSeuil(precedent, s) {
 function etageSeuil(label) { return Number(((String(label || "").match(/^\d+[A-Za-z]*-(?:\d+[A-Za-z]*-)?(\d)\b/) || [])[1])) || 1; }
 function alertesParametrageRelais(eq, seuils) {
   const out = [];
+  seuilsMasquesRelais(eq).forEach(({ a, b }) => {
+    const nom = (e) => e.s.label.split(" — ")[0], reg = (e) => (e.cei ? `${frN(e.R, 1)} A, ${e.s.fields.courbe}` : `${frN(e.R, 1)} A, ${frN(tempsRelaisAttendu(e.s, null), 3)} s`);
+    out.push(`${nom(b)} (${reg(b)}) ne déclenche jamais en service : ${nom(a)} (${reg(a)}) agit avant lui sur toute sa plage. Vérifier le paramétrage (seuils inversés ?). Pour l'essai de ${nom(b)}, inhiber ${nom(a)}.`);
+  });
   const actifs = (seuils || []).filter((s) => s.label && (s.fields.etat || "") !== "Inactif");
   const groupes = {};
   actifs.forEach((s) => { const f = ansiFamily(s.label); if (["50", "51", "50N", "51N"].includes(f)) (groupes[f.replace("51", "50")] = groupes[f.replace("51", "50")] || []).push(s); });
@@ -15127,7 +15131,7 @@ function genererCourbeDeclenchementRelais(eq, s) {
   if (typeof document === "undefined" || !document.createElement) return null;
   if (uniteReglageSeuil(s) !== "A" || estThermique49(s)) return null;
   const cei = estSeuilCEI(s);
-  const tAt = (M) => tempsRelaisAttendu(s, M);
+  const tAt = (M) => tempsAvecPlafondRelais(eq, s, M);
   if (tAt(cei ? 2 : null) === null) return null;
   try {
     const w = 560, h = 330;
@@ -15208,13 +15212,38 @@ function etagesCourbeRelais(eq, groupe) {
     .filter((e) => tempsRelaisAttendu(e.s, e.cei ? 2 : null) !== null)
     .sort((a, b) => a.R - b.R);
 }
+// Temps d'un seuil à un courant primaire donné : courbe inverse à partir de 1,1 × le réglage, temps constant au-delà du réglage.
+function tempsEtageCourbe(e, I, eq) { return I <= e.R * (e.cei ? 1.1 : 1.00001) ? null : tempsAvecPlafondRelais(eq, e.s, e.cei ? I / e.R : null); }
+// Temps attendu avec le plafond du profil constructeur (Sepam série 20/40, VIP400/410 : temps figé au-delà de 20 × Is) ;
+// sans profil connu, formule CEI prolongée (le comportement au-delà de 20 × dépend du constructeur).
+function tempsAvecPlafondRelais(eq, s, M) {
+  const prof = eq ? profilRelais(eq.identification) : null;
+  if (M !== null && M !== undefined && estSeuilCEI(s) && !estCourbeVIP40(s.fields.courbe) && prof && prof.plafond && M > prof.plafond) return tempsRelaisAttendu(s, prof.plafond);
+  return tempsRelaisAttendu(s, M);
+}
+// Seuils jamais actifs en service : un autre seuil de la même fonction déclenche plus vite sur toute leur plage.
+function seuilsMasquesRelais(eq) {
+  const out = [];
+  Object.keys(GROUPES_COURBE_RELAIS).forEach((g) => {
+    const etages = etagesCourbeRelais(eq, g);
+    if (etages.length < 2) return;
+    const Rmax = Math.max(...etages.map((e) => e.R));
+    etages.forEach((b) => {
+      const I0 = b.R * (b.cei ? 1.1 : 1.0001), I1 = Math.max(20 * b.R, 4 * Rmax);
+      const Is = Array.from({ length: 60 }, (_, i) => Math.pow(10, Math.log10(I0 * 1.001) + (i / 59) * (Math.log10(I1) - Math.log10(I0 * 1.001))));
+      const a = etages.find((x) => x !== b && Is.every((I) => { const tb = tempsEtageCourbe(b, I, eq), ta = tempsEtageCourbe(x, I, eq); return tb !== null && ta !== null && ta < tb; }));
+      if (a) out.push({ b, a });
+    });
+  });
+  return out;
+}
 function genererCourbeFamilleRelais(eq, groupe) {
   if (typeof document === "undefined" || !document.createElement || !GROUPES_COURBE_RELAIS[groupe]) return null;
   const etages = etagesCourbeRelais(eq, groupe);
   if (!etages.length) return null;
   try {
     // Courbe à temps inverse tracée à partir de 1,1 × le réglage (point de démarrage usuel des relais) : évite les temps quasi infinis au ras du seuil.
-    const tEtage = (e, I) => (I <= e.R * (e.cei ? 1.1 : 1.00001) ? null : tempsRelaisAttendu(e.s, e.cei ? I / e.R : null));
+    const tEtage = (e, I) => tempsEtageCourbe(e, I, eq);
     const actif = (I) => { let best = null; etages.forEach((e) => { const t = tEtage(e, I); if (t !== null && (best === null || t < best.t)) best = { e, t }; }); return best; };
     const tolS = (e, I) => { const t = toleranceEssaiSeuil(eq, e.s, e.cei ? I / e.R : null); return t ? { min: enSecondes(t.min, t.unite), max: enSecondes(t.max, t.unite) } : null; };
     const Rmin = etages[0].R, Rmax = etages[etages.length - 1].R;
@@ -15223,11 +15252,15 @@ function genererCourbeFamilleRelais(eq, groupe) {
     etages.forEach((e) => ech.push(e.R * (e.cei ? 1.1001 : 1.0001), e.R * (e.cei ? 1.102 : 1.002)));
     ech.sort((a, b) => a - b);
     const pts = ech.map((I) => { const a = actif(I); return a ? { I, t: a.t, e: a.e, tol: tolS(a.e, I) } : null; }).filter(Boolean);
+    // Courbe propre de chaque seuil (y compris la partie masquée par un seuil plus rapide) et sa plage de tolérance.
+    const T_MAX_COURBE = 1000;
+    const COUL_ETAGES = ["#7E57C2", "#E67E22", "#0A9396", "#C2185B", "#5D4037"];
+    const propres = etages.map((e, k) => ({ e, coul: COUL_ETAGES[k % COUL_ETAGES.length], pts: ech.filter((I) => I >= e.R).map((I) => { const t = tEtage(e, I); return t === null || !isFinite(t) || t > T_MAX_COURBE ? null : { I, t, tol: tolS(e, I) }; }).filter(Boolean) }));
     // Essai saisi sans l'assistant sur un seuil à temps constant : multiple inconnu, placé au multiple conseillé (2 ×, ou moins sous un seuil supérieur).
     const tousSeuils = (eq.controles && eq.controles.parametrage_relais_seuils) || [];
     const multipleDe = (e, p) => (!e.cei && !(e.s.essai && e.s.essai.assistant && Array.isArray(e.s.essai.assistant.points)) ? pointsTempsSeuil(tousSeuils, e.s)[0].M : p.M);
     const mesures = etages.flatMap((e) => pointsMesuresSeuil(e.s).map((p) => { const M = multipleDe(e, p); return { e, I: M * e.R, M, valeurs: p.valeurs }; }));
-    const tous = [...pts.map((p) => p.t), ...pts.filter((p) => p.tol).flatMap((p) => [p.tol.min, p.tol.max]), ...mesures.flatMap((m) => m.valeurs)].filter((v) => v > 0 && isFinite(v));
+    const tous = [...pts.map((p) => p.t), ...pts.filter((p) => p.tol).flatMap((p) => [p.tol.min, p.tol.max]), ...propres.flatMap((c) => c.pts.map((p) => p.t)), ...mesures.flatMap((m) => m.valeurs)].filter((v) => v > 0 && isFinite(v) && v <= T_MAX_COURBE);
     const tMin = Math.pow(10, Math.floor(Math.log10(Math.min(...tous) * 0.8))), tMax = Math.pow(10, Math.ceil(Math.log10(Math.max(...tous) * 1.25)));
     const w = 600, h = 340;
     const { canvas, ctx } = canevasSchema(w, h);
@@ -15250,8 +15283,35 @@ function genererCourbeFamilleRelais(eq, groupe) {
     ctx.textAlign = "left"; ctx.fillText("Courant primaire (A)", x0, y1 + 30);
     ctx.textAlign = "right";
     for (let d = tMin; d <= tMax * 1.0001; d *= 10) ctx.fillText(`${String(Number(d.toPrecision(1))).replace(".", ",")} s`, x0 - 6, Y(d));
+    // Relais sans profil constructeur : repère à 20 × Is sur les courbes inverses (au-delà, comportement propre au constructeur).
+    if (!profilRelais(eq.identification)) etages.filter((e) => e.cei && 20 * e.R < Imax).forEach((e) => {
+      const x = X(20 * e.R);
+      ctx.save(); ctx.strokeStyle = "#9AA5B1"; ctx.setLineDash([2, 3]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke(); ctx.restore();
+      ctx.fillStyle = "#8B96A3"; ctx.font = `9px ${SCHEMA_POLICE}`; ctx.textAlign = "right";
+      ctx.fillText(`20 × Is (${e.s.label.split(" — ")[0]})`, x - 4, y0 + 8); ctx.fillText("au-delà : selon constructeur", x - 4, y0 + 19);
+    });
     // Repères verticaux des seuils
     etages.forEach((e) => { ctx.strokeStyle = "#C9D3DE"; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(X(e.R), y0); ctx.lineTo(X(e.R), y1); ctx.stroke(); ctx.setLineDash([]); });
+    // Plage de tolérance de chaque seuil, le long de sa propre courbe
+    propres.forEach((c) => {
+      const b = c.pts.filter((p) => p.tol && p.tol.max > 0);
+      if (b.length < 2) return;
+      ctx.fillStyle = "rgba(15,138,95,0.10)"; ctx.beginPath();
+      b.forEach((p, i) => (i ? ctx.lineTo(X(p.I), Y(p.tol.max)) : ctx.moveTo(X(p.I), Y(p.tol.max))));
+      b.slice().reverse().forEach((p) => ctx.lineTo(X(p.I), Y(Math.max(p.tol.min, tMin))));
+      ctx.closePath(); ctx.fill();
+    });
+    // Courbe propre de chaque seuil (trait fin coloré, nom du seuil au départ de la courbe)
+    propres.forEach((c) => {
+      if (!c.pts.length) return;
+      ctx.save(); ctx.strokeStyle = c.coul; ctx.lineWidth = 1.6; ctx.setLineDash([6, 3]); ctx.beginPath();
+      if (!c.e.cei) { ctx.moveTo(X(c.e.R), y0); ctx.lineTo(X(c.e.R), Y(c.pts[0].t)); } else ctx.moveTo(X(c.pts[0].I), Y(c.pts[0].t));
+      c.pts.forEach((p) => ctx.lineTo(X(p.I), Y(p.t)));
+      ctx.stroke(); ctx.restore();
+      const p0 = c.e.cei ? c.pts[Math.min(c.pts.length - 1, Math.round(c.pts.length * 0.12))] : c.pts[Math.min(c.pts.length - 1, Math.round(c.pts.length * 0.85))];
+      ctx.fillStyle = c.coul; ctx.font = `bold 10px ${SCHEMA_POLICE}`; ctx.textAlign = "left";
+      ctx.fillText(c.e.s.label.split(" — ")[0], X(p0.I) + 5, Y(p0.t) - 8);
+    });
     // Plage de tolérance (seuil actif), par tronçon continu
     let troncon = [];
     const fermer = () => {
@@ -15263,8 +15323,7 @@ function genererCourbeFamilleRelais(eq, groupe) {
       }
       troncon = [];
     };
-    pts.forEach((p) => { if (!p.tol || (troncon.length && troncon[troncon.length - 1].e !== p.e)) fermer(); if (p.tol) troncon.push(p); });
-    fermer();
+    // (plages déjà tracées seuil par seuil ci-dessus)
     // Caractéristique théorique (relais seul), en escalier
     ctx.strokeStyle = SCHEMA_SYMBOLE; ctx.lineWidth = 2.4; ctx.beginPath();
     ctx.moveTo(X(pts[0].I), y0);
@@ -15284,10 +15343,12 @@ function genererCourbeFamilleRelais(eq, groupe) {
       ctx.fillText(`${String(arrondiN(moy, 3)).replace(".", ",")} s`, X(m.I) + 8, Y(moy) - 9);
     });
     // Légende
-    ctx.font = `10px ${SCHEMA_POLICE}`; ctx.textAlign = "left"; let lx = x1 - 290; const ly = y1 + 30;
+    ctx.font = `10px ${SCHEMA_POLICE}`; ctx.textAlign = "left"; let lx = x1 - 402; const ly = y1 + 30;
     ctx.strokeStyle = SCHEMA_SYMBOLE; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + 16, ly); ctx.stroke();
-    ctx.fillStyle = "#5B6B7D"; ctx.fillText("Théorique (relais)", lx + 20, ly); lx += 108;
-    ctx.fillStyle = "rgba(15,138,95,0.25)"; ctx.fillRect(lx, ly - 5, 16, 10); ctx.fillStyle = "#5B6B7D"; ctx.fillText("Tolérance", lx + 20, ly); lx += 76;
+    ctx.fillStyle = "#5B6B7D"; ctx.fillText("Relais (seuil le plus rapide)", lx + 20, ly); lx += 158;
+    ctx.save(); ctx.strokeStyle = "#7E57C2"; ctx.lineWidth = 1.6; ctx.setLineDash([6, 3]); ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + 16, ly); ctx.stroke(); ctx.restore();
+    ctx.fillStyle = "#5B6B7D"; ctx.fillText("Seuil seul", lx + 20, ly); lx += 70;
+    ctx.fillStyle = "rgba(15,138,95,0.25)"; ctx.fillRect(lx, ly - 5, 16, 10); ctx.fillStyle = "#5B6B7D"; ctx.fillText("Tolérance", lx + 20, ly); lx += 70;
     ctx.fillStyle = "#0F8A5F"; ctx.beginPath(); ctx.arc(lx + 5, ly, 4, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = "#5B6B7D"; ctx.fillText("Mesures", lx + 13, ly);
     const o = tempsOuvertureDisjoncteur(eq);
     if (o && configEssaisRelais(eq).mesureSur === "Contacts du disjoncteur") { ctx.fillStyle = "#8B96A3"; ctx.textAlign = "right"; ctx.fillText(`Tolérance incluant l'ouverture du disjoncteur (${frN(o.ms, 0)} ms)`, x1, y0 - 8); }
@@ -28121,39 +28182,39 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
         // Essai sans aucun temps mesuré : imprimé « Non réalisé » plutôt que « Conforme » (état par défaut de la fiche).
         const sansMesureEssai = ![s.essai.fields.l1, s.essai.fields.l2, s.essai.fields.l3].some((x) => String(x || "").trim()) && !(asst && Array.isArray(asst.points) && asst.points.some((p) => [p.l1, p.l2, p.l3].some((x) => String(x || "").trim())));
         const etatEssaiImprime = sansMesureEssai && (!s.essai.etat || s.essai.etat === "Conforme") ? "Non réalisé" : s.essai.etat;
-        rows.push(["Essai de déclenchement — " + s.label, sansMesureEssai ? detail.filter((d) => !/^Tolérance attendue/.test(d.text)) : detail, s.essai.action, etatEssaiImprime]);
+        rows.push({ s, row: ["Essai de déclenchement — " + s.label, sansMesureEssai ? detail.filter((d) => !/^Tolérance attendue/.test(d.text)) : detail, s.essai.action, etatEssaiImprime] });
+      });
+      // Un bloc par groupement de protection (phase, terre, autres) : tableau des essais, puis la courbe (ou les diagrammes de Fresnel) juste en dessous.
+      const blocs = [
+        { cle: "phase", titre: "Protection phase (50/51)", lignes: rows.filter((x) => groupeCourbeSeuil(x.s) === "phase") },
+        { cle: "terre", titre: "Protection terre (50N/51N)", lignes: rows.filter((x) => groupeCourbeSeuil(x.s) === "terre") },
+        { cle: null, titre: "Autres protections", lignes: rows.filter((x) => !groupeCourbeSeuil(x.s)) },
+      ].filter((b) => b.lignes.length);
+      const imageCourbe = (img, larg, hDef) => { const dims = img ? dimensionsPng(img) : null; return img ? docxImage(img, larg, dims && dims.w ? Math.round((larg * dims.h) / dims.w) : hDef) : null; };
+      blocs.forEach((b) => {
+        const courbe = b.cle && etagesCourbeRelais(eq, b.cle).some((e) => pointsMesuresSeuil(e.s).length) ? imageCourbe(genererCourbeFamilleRelais(eq, b.cle), 500, 283) : null;
+        const fresnels = !b.cle ? b.lignes.map((x) => x.s).filter((s) => s.essai && zoneDirectionnelle(eq, s) && ["l1", "l2", "l3", "angleBas", "angleHaut", "contreEssai"].some((k) => String((s.essai.fields || {})[k] || "").trim())) : [];
+        elements.push(docxSousTitreRemarques(b.titre));
+        // Tableau court : gardé sur la même page que la courbe qui suit.
+        const t = docxControlTable(b.lignes.map((x) => x.row), !!courbe && b.lignes.length <= 6);
+        if (t) elements.push(t);
+        if (courbe) elements.push(new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { before: 120, after: 120 }, children: [courbe] }));
+        // Diagrammes de Fresnel des seuils directionnels essayés (zone, essai, contre-essai, bornes mesurées).
+        fresnels.forEach((s) => {
+          const im = imageCourbe(genererFresnelSeuil(eq, s), 430, 330); const ev = evalFresnel(eq, s);
+          if (im) elements.push(new DOCX.Paragraph({ keepNext: true, alignment: DOCX.AlignmentType.CENTER, spacing: { before: 160, after: 60 }, children: [im] }));
+          if (ev && ev.phrase) elements.push(new DOCX.Paragraph({ spacing: { after: 80 }, children: [new DOCX.TextRun({ text: (ev.nonConforme ? "⚠ " : "") + ev.phrase, size: 17, bold: ev.nonConforme, color: ev.nonConforme ? "B5730A" : DOCX_DARK })] }));
+        });
       });
       const circuit = eq.controles.controles_relais.circuit_mesures_commande;
-      rows.push(["Contrôle du circuit de mesures et commande", "", circuit.action, circuit.etat]);
-      const t = docxControlTable(rows);
-      if (t) elements.push(t);
+      const tC = docxControlTable([["Contrôle du circuit de mesures et commande", "", circuit.action, circuit.etat]]);
+      if (tC) { if (blocs.length) elements.push(docxSpacer(80)); elements.push(tC); }
       const cfgE = configEssaisRelais(eq), ouvE = tempsOuvertureDisjoncteur(eq);
       if ((eq.controles.parametrage_relais_seuils || []).some((s) => s.label && [s.essai.fields.l1, s.essai.fields.l2, s.essai.fields.l3].some((x) => String(x || "").trim()))) {
         elements.push(docxNormeNote(cfgE.mesureSur === "Contact de sortie du relais"
           ? "Temps de déclenchement mesurés sur le contact de sortie du relais (temps du relais seul)."
           : `Temps de déclenchement mesurés sur les contacts du disjoncteur : temporisation du relais + ouverture du disjoncteur${ouvE ? ` (${frN(ouvE.ms, 0)} ms, incluse dans la tolérance)` : ""}.`));
       }
-      // Diagrammes de Fresnel des seuils directionnels essayés (zone, essai, contre-essai, bornes mesurées).
-      (eq.controles.parametrage_relais_seuils || []).filter((s) => s.label && s.essai && zoneDirectionnelle(eq, s)).forEach((s) => {
-        const f = s.essai.fields || {};
-        const essaye = ["l1", "l2", "l3", "angleBas", "angleHaut", "contreEssai"].some((k) => String(f[k] || "").trim());
-        if (!essaye) return;
-        const img = genererFresnelSeuil(eq, s); const ev = evalFresnel(eq, s);
-        const dims = img ? dimensionsPng(img) : null;
-        const im = img ? docxImage(img, 430, dims && dims.w ? Math.round((430 * dims.h) / dims.w) : 330) : null;
-        const blocs = [];
-        if (im) blocs.push(new DOCX.Paragraph({ keepNext: true, alignment: DOCX.AlignmentType.CENTER, spacing: { before: 160, after: 60 }, children: [im] }));
-        if (ev && ev.phrase) blocs.push(new DOCX.Paragraph({ spacing: { after: 80 }, children: [new DOCX.TextRun({ text: (ev.nonConforme ? "⚠ " : "") + ev.phrase, size: 17, bold: ev.nonConforme, color: ev.nonConforme ? "B5730A" : DOCX_DARK })] }));
-        if (blocs.length) elements.push(...blocs);
-      });
-      // Courbes de déclenchement : une par fonction (phase, terre) dès qu'un de ses seuils a été mesuré — seuils réunis en escalier,
-      // tolérance et points mesurés (temps constant comme temps inverse).
-      Object.keys(GROUPES_COURBE_RELAIS).filter((g) => etagesCourbeRelais(eq, g).some((e) => pointsMesuresSeuil(e.s).length)).forEach((g) => {
-        const img = genererCourbeFamilleRelais(eq, g);
-        const dims = img ? dimensionsPng(img) : null;
-        const im = img ? docxImage(img, 500, dims && dims.w ? Math.round((500 * dims.h) / dims.w) : 283) : null;
-        if (im) elements.push(new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { before: 160, after: 80 }, children: [im] }));
-      });
       elements.push(docxSpacer());
       return;
     }
