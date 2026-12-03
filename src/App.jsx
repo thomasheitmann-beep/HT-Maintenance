@@ -28030,6 +28030,32 @@ function docxEquipementSecurite(eq, schema, locaux, allSites, rapportDate) {
   }
   return elements;
 }
+// Rapport Word : contrôles d'une section regroupés en blocs (petit titre, tableau, puis images du groupe juste en dessous).
+// cles : contrôles du groupe ; « reste » : groupe qui reçoit les contrôles non listés (actions ajoutées comprises).
+const GROUPES_CONTROLES_RAPPORT = {
+  controles_disjoncteur: [
+    { titre: "Temps de manœuvre", cles: ["temps_fermeture", "temps_ouverture", "temps_mecanique"] },
+    { titre: "Contacts et chambres de coupure", cles: ["resistance_contact_chambres", "etat_chambres_coupure", "courbe_compensation_sf6", "essai_dielectrique_pole"] },
+    { titre: "Commande : bobines, moteur, télécommande", cles: ["moteur_rearmement", "telecommande", "resistance_bobine_declenchement", "contacts_position_disj"], motif: /bobine/i },
+    { titre: "Autres contrôles", reste: true },
+  ],
+};
+const GROUPES_ANALYSE_HUILE = [
+  { titre: "Propriétés physiques", cles: ["rigidite_dielectrique", "teneur_eau", "aspect_couleur", "indice_couleur", "comptage_particules"] },
+  { titre: "Vieillissement chimique", cles: ["acidite", "facteur_dissipation", "tension_interfaciale"] },
+  { titre: "Gaz dissous et défauts internes", cles: ["analyse_gaz_dissous", "point_eclair"] },
+  { titre: "Contaminants et papier isolant", cles: ["teneur_pcb", "teneur_furanes"] },
+  { titre: "Autres analyses", reste: true },
+];
+// Répartit des lignes [{ cle, row }] dans les groupes (ordre des groupes conservé, groupes vides retirés).
+function repartirGroupes(groupes, lignes) {
+  const pris = new Set();
+  const out = groupes.map((g) => ({ ...g, lignes: [] }));
+  out.forEach((g) => { if (g.reste) return; lignes.forEach((l, i) => { if (!pris.has(i) && l.cle && ((g.cles || []).includes(l.cle) || (g.motif && g.motif.test(l.cle)))) { g.lignes.push(l); pris.add(i); } }); });
+  const reste = out.find((g) => g.reste);
+  lignes.forEach((l, i) => { if (!pris.has(i) && reste) reste.lignes.push(l); });
+  return out.filter((g) => g.lignes.length);
+}
 function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
   // Filet de sécurité : quelle que soit l'origine des données (ancien format, migration, edge case),
   // on s'assure que la structure de contrôles est complète avant de générer le rapport — évite un
@@ -28131,6 +28157,7 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
   const MARQUEUR_REGROUPE = { marqueurRegroupe: true };
   const controlesRegroupes = [];
   let courbeIntegree = false; // la courbe de déclenchement a-t-elle été placée dans sa propre section ?
+  let essaisBTIntegres = false; // essais du disjoncteur BT imprimés avec les réglages (bloc par fonction)
   let courbeDechargeIntegree = false; // idem pour la courbe de décharge batterie
   schema.sections.forEach((sec) => {
     if (isRelais && sec.key === "parametrage_relais") {
@@ -28144,8 +28171,10 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
       if (seuils.length === 0) {
         elements.push(new DOCX.Paragraph({ children: [new DOCX.TextRun({ text: "Aucun seuil paramétré", size: 18, color: "666666" })] }));
       } else {
-        const t = docxTableauSeuilsRelais(seuils);
-        if (t) elements.push(t);
+        // Même découpage que les essais : protection phase, protection terre, autres protections.
+        const grp = [["phase", "Protection phase (50/51)"], ["terre", "Protection terre (50N/51N)"], [null, "Autres protections"]]
+          .map(([g, titre]) => ({ titre, liste: seuils.filter((s) => String(s.label || "").trim() && (groupeCourbeSeuil(s) || null) === g) })).filter((b) => b.liste.length);
+        grp.forEach((b) => { const t = docxTableauSeuilsRelais(b.liste); if (t) elements.push(docxSousTitreRemarques(b.titre), t); });
       }
       elements.push(docxSpacer());
       return;
@@ -28238,16 +28267,17 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
           elements.push(docxSpacer(120));
         }
       }
-      const rows = sec.items.filter((item) => eq.controles[sec.key][item.key].fields.realise === "OUI").map((item) => {
+      const lignesH = sec.items.filter((item) => eq.controles[sec.key][item.key].fields.realise === "OUI").map((item) => {
         const value = eq.controles[sec.key][item.key] || { action: "", etat: "", fields: {} };
         const parts = printFieldParts(item, value);
         const cl = classerResultatHuile(eq, item.key, value.fields);
         if (cl) parts.push({ text: `${cl.classe} — ${cl.repere}`, etat: cl.rang === 0 ? "ok" : cl.rang === 1 ? "warning" : "bad" });
-        return [item.label, parts, value.action, value.etat];
+        return { cle: item.key, row: [item.label, parts, value.action, value.etat] };
       });
-      const t = docxControlTable(rows);
-      if (t) elements.push(t);
-      else elements.push(new DOCX.Paragraph({ children: [new DOCX.TextRun({ text: "Aucune analyse renseignée", size: 18, color: "666666" })] }));
+      // Un bloc par famille d'analyses (propriétés physiques, vieillissement, gaz dissous, contaminants).
+      const groupesH = repartirGroupes(GROUPES_ANALYSE_HUILE, lignesH);
+      groupesH.forEach((g) => { const tg = docxControlTable(g.lignes.map((l) => l.row)); if (tg) elements.push(docxSousTitreRemarques(g.titre), tg); });
+      if (!groupesH.length) elements.push(new DOCX.Paragraph({ children: [new DOCX.TextRun({ text: "Aucune analyse renseignée", size: 18, color: "666666" })] }));
       elements.push(docxSpacer());
       return;
     }
@@ -28385,6 +28415,14 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
           iTheo !== null ? [g.fields.i1, g.fields.i2, g.fields.i3].map((v) => (toleranceState(v, Math.round(iTheo * 0.9 * 100) / 100, Math.round(iTheo * 1.1 * 100) / 100) === "bad" ? DOCX_ORANGE : null)) : [null, null, null],
         ]));
 
+        // Composants du gradin (contacteur, fusibles, condensateurs) : dans le bloc du gradin.
+        const composants = PIECES_GRADIN.map(([k, nom]) => {
+          const f = g.fields || {};
+          const d = [f[k + "Marque"], f[k + "Modele"], f[k + "Description"] || f[k + "Ref"]].map((x) => String(x || "").trim()).filter(Boolean).join(" ");
+          const plus = [k === "contacteur" && f.contacteurBobine && `bobine ${f.contacteurBobine}`, k === "condensateurs" && numOf(f.condensateursQuantite) > 1 && `× ${f.condensateursQuantite}`, f[k + "Annee"] && `${f[k + "Annee"]}`].filter(Boolean).join(", ");
+          return d || plus ? `${nom} : ${d || "—"}${plus ? ` (${plus})` : ""}` : null;
+        }).filter(Boolean);
+        if (composants.length) elements.push(new DOCX.Paragraph({ spacing: { before: 4, after: 4 }, children: [new DOCX.TextRun({ text: "Composants : ", bold: true, size: 15, color: "5A6573" }), new DOCX.TextRun({ text: composants.join("   ·   "), size: 15, color: "5A6573" })] }));
         const extra = [g.fields.selfMA && `Self : ${g.fields.selfMA} mH`, g.fields.selfFrequence && `Fréquence d'accord : ${g.fields.selfFrequence} Hz`, g.action && `Action : ${g.action}`].filter(Boolean).join("   ·   ");
         if (extra) elements.push(new DOCX.Paragraph({ spacing: { before: 6, after: 4 }, children: [new DOCX.TextRun({ text: extra, size: 15, color: "666666" })] }));
         { const blocG = elements.splice(debutGradin); elements.push(docxBlocInsecable([...blocG, new DOCX.Paragraph({ spacing: { before: 0, after: 0 }, children: [] })])); }
@@ -28604,13 +28642,14 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
       elements.push(docxHeading(sec.title));
       elements.push(docxNormeNote("Rapport de transformation et tolérance : CEI 60076-1. Résistance des enroulements, mesure hors tension à l'équilibre thermique, par phase : CEI 60076-1 / IEEE C57.12.90."));
       const rTheo = calcRapportTheoriqueTransfo(eq), rTheo2 = calcRapportTheoriqueTransfo2(eq), cp2 = couplageTransfo(eq);
+      let ligneTheoBT1 = null, ligneTheoBT2 = null; // rapport théorique : imprimé en tête du bloc de son enroulement
       if (rTheo2 !== null) {
         const t2 = calcToleranceRapportTransfo(rTheo2);
-        elements.push(new DOCX.Paragraph({ spacing: { after: 60 }, children: [new DOCX.TextRun({ text: `Secondaire 2 — rapport théorique calculé (tensions + couplage ${cp2.texte} / ${cp2.bt2.texte}) : ${rTheo2}${t2 ? ` — tolérance CEI 60076-1 (±0,5 %) : ${t2.min} – ${t2.max}` : ""}`, bold: true, size: 17, color: DOCX_DARK })] }));
+        ligneTheoBT2 = (new DOCX.Paragraph({ spacing: { after: 60 }, children: [new DOCX.TextRun({ text: `Rapport théorique calculé (tensions + couplage ${cp2.texte} / ${cp2.bt2.texte}) : ${rTheo2}${t2 ? ` — tolérance CEI 60076-1 (±0,5 %) : ${t2.min} – ${t2.max}` : ""}`, bold: true, size: 17, color: DOCX_DARK })] }));
       }
       if (rTheo !== null) {
         const tolTheo = calcToleranceRapportTransfo(rTheo);
-        elements.push(new DOCX.Paragraph({ spacing: { after: 60 }, children: [new DOCX.TextRun({ text: `Rapport théorique calculé (tensions + couplage ${eq.identification.couplage || "—"}) : ${rTheo}${tolTheo ? ` — tolérance CEI 60076-1 (±0,5 %) : ${tolTheo.min} – ${tolTheo.max}` : ""}`, bold: true, size: 17, color: DOCX_DARK })] }));
+        ligneTheoBT1 = (new DOCX.Paragraph({ spacing: { after: 60 }, children: [new DOCX.TextRun({ text: `Rapport théorique calculé (tensions + couplage ${eq.identification.couplage || "—"}) : ${rTheo}${tolTheo ? ` — tolérance CEI 60076-1 (±0,5 %) : ${tolTheo.min} – ${tolTheo.max}` : ""}`, bold: true, size: 17, color: DOCX_DARK })] }));
       }
       const rowsRT = sec.items.map((item) => {
         const value = eq.controles[sec.key][item.key] || { action: "", etat: "", fields: {} };
@@ -28630,8 +28669,22 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
         const parts = printFieldParts(item, value);
         return [item.label, parts, value.action, value.etat];
       });
-      const tRT = docxControlTable(rowsRT);
-      if (tRT) elements.push(tRT);
+      // Un bloc par enroulement : HTA (primaire), BT / BT1, BT2 — rapport de transformation et résistances ensemble.
+      const deuxSec = deuxSecondairesTransfo(eq);
+      const lignesRT = sec.items.map((item, k) => ({ cle: item.key, row: rowsRT[k] }));
+      (eq.controles[sec.key + "__custom"] || []).forEach((c) => lignesRT.push({ cle: null, row: [c.label || "(action ajoutée)", "", c.action, c.etat] }));
+      const groupesRT = repartirGroupes([
+        { titre: "Enroulement HTA (primaire)", cles: ["resistance_enroulements_primaire"] },
+        { titre: deuxSec ? "Enroulement BT1 (secondaire 1)" : "Enroulement BT (secondaire)", cles: ["rapport_par_phase", "resistance_enroulements_secondaire"], theo: "bt1" },
+        { titre: "Enroulement BT2 (secondaire 2)", cles: ["rapport_par_phase_secondaire2", "resistance_enroulements_secondaire2"], theo: "bt2" },
+        { titre: "Autres contrôles", reste: true },
+      ], lignesRT.filter((l) => { const r = l.row; return (Array.isArray(r[1]) ? r[1].some((x) => x && String(x.text ?? x).trim()) : String(r[1] || "").trim()) || String(r[2] || "").trim() || r[3]; }));
+      groupesRT.forEach((g) => {
+        elements.push(docxSousTitreRemarques(g.titre));
+        if (g.theo === "bt1" && ligneTheoBT1) elements.push(ligneTheoBT1);
+        if (g.theo === "bt2" && ligneTheoBT2) elements.push(ligneTheoBT2);
+        const tg = docxControlTable(g.lignes.map((l) => l.row)); if (tg) elements.push(tg);
+      });
       elements.push(docxSpacer());
       return;
     }
@@ -28677,6 +28730,47 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
       elements.push(docxSpacer());
       return;
     }
+    // Disjoncteur BT : réglages et essais réunis, un bloc par fonction du déclencheur (L, S, I, G), puis le pouvoir de coupure.
+    if (eq.type === "Disjoncteur BT" && sec.key === "reglage_disjoncteur") {
+      const secT = schema.sections.find((x) => x.key === "tests_disjoncteur");
+      const ligne = (secObj, cle, prefixe) => {
+        const item = secObj && secObj.items.find((it) => it.key === cle);
+        if (!item || item.interne) return null;
+        const value = (eq.controles[secObj.key] || {})[cle] || { action: "", etat: "", fields: {} };
+        let parts = printFieldParts(item, value) || [];
+        // Fonction réglée en OFF : mention conservée (la case OFF n'est pas un champ imprimé du contrôle).
+        if (secObj.key === "reglage_disjoncteur" && (value.fields || {}).off === "OFF") parts = [{ text: "Réglé en position OFF", etat: null }, ...(Array.isArray(parts) ? parts : [])];
+        if (item.optionnel && !controleRenseigne(item, value) && !String(value.action || "").trim()) return null;
+        if (!parts.some((x) => String((x && x.text) ?? x ?? "").trim()) && !String(value.action || "").trim() && !value.etat) return null;
+        return [`${prefixe} — ${item.label}`, parts, value.action, value.etat];
+      };
+      const idD = eq.identification || {};
+      const D = designationsReglages({ reference: idD.referenceRelais, marque: idD.marqueRelais || idD.marque });
+      const blocsBT = [
+        { titre: `Long retard (L) — ${D.L} / ${D.tL}`, lignes: [ligne(sec, "surcharge_longue", "Réglage"), ligne(secT, "test_surcharge_longue", "Essai")] },
+        { titre: `Court retard (S) — ${D.S} / ${D.tS}`, lignes: [ligne(sec, "cc_temporise", "Réglage"), ligne(secT, "test_cc_temporise", "Essai")] },
+        { titre: `Instantané (I) — ${D.I}`, lignes: [ligne(sec, "instantane", "Réglage"), ligne(secT, "test_instantane", "Essai")] },
+        { titre: `Terre / différentiel (G) — ${D.G} / ${D.tG}`, lignes: [ligne(sec, "protection_terre", "Réglage"), ligne(sec, "differentiel", "Réglage"), ligne(secT, "test_terre", "Essai")] },
+        { titre: "Pouvoir de coupure", lignes: [ligne(sec, "pouvoir_coupure", "Réglage")], pdc: true },
+        { titre: "Autres points", lignes: [...(eq.controles.reglage_disjoncteur__custom || []).map((c) => [c.label || "(action ajoutée)", "", c.action, c.etat]), ...(secT ? (eq.controles.tests_disjoncteur__custom || []).map((c) => [c.label || "(action ajoutée)", "", c.action, c.etat]) : [])] },
+      ].map((b) => ({ ...b, lignes: b.lignes.filter(Boolean) }));
+      const v = calcVerificationPouvoirCoupure(eq, equipementsDuSiteDe(eq, allSites), locaux);
+      const vIr = calcVerificationIrTransfo(eq, equipementsDuSiteDe(eq, allSites));
+      const notesPdc = [...(v && !v.manque ? [texteVerificationPouvoirCoupure(v)] : []), ...(vIr ? [texteVerificationIrTransfo(vIr)] : [])];
+      if (!blocsBT.some((b) => b.lignes.length) && !notesPdc.length) return;
+      elements.push(titreSection("Réglages et essais du déclencheur"));
+      blocsBT.forEach((b) => {
+        if (!b.lignes.length && !(b.pdc && notesPdc.length)) return;
+        elements.push(docxSousTitreRemarques(b.titre));
+        const t = b.lignes.length ? docxControlTable(b.lignes) : null;
+        if (t) elements.push(t);
+        if (b.pdc) notesPdc.forEach((n, i) => { if (i || t) elements.push(docxSpacer(40)); elements.push(docxNormeNote(n)); });
+      });
+      essaisBTIntegres = !!secT;
+      elements.push(docxSpacer(compact ? 40 : 200));
+      return;
+    }
+    if (eq.type === "Disjoncteur BT" && sec.key === "tests_disjoncteur" && essaisBTIntegres) return;
     const itemsAffichesBruts = sec.key === "mesure_isolement"
       ? sec.items.filter((item) => {
           const value = eq.controles[sec.key][item.key];
@@ -28744,10 +28838,30 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
     }
     // Courbe de déclenchement : titre + image (+ phrase) d'un seul bloc, puis le tableau de référence.
     if (courbeAvecFichiers) { elements.push(...docxCourbeDeclenchement(eq, sec.title)); courbeIntegree = true; }
+    // Blocs par groupe : contrôles du disjoncteur HTA (temps, contacts, commande…) ; isolement du transformateur (une mesure, puis son schéma de branchement).
+    const isoTransfo = sec.key === "mesure_isolement" && eq.type === "Transformateur";
+    const groupesSec = isoTransfo
+      ? [...itemsAffiches.map((it) => ({ titre: it.label, cles: [it.key], schema: it.key })), { titre: "Autres contrôles", reste: true }]
+      : GROUPES_CONTROLES_RAPPORT[sec.key] || null;
+    const blocsGroupes = !sectionEtat && groupesSec ? repartirGroupes(groupesSec, [...itemsAffiches.map((it, k) => ({ cle: it.key, row: rows[k] })), ...rows.slice(itemsAffiches.length).map((row) => ({ cle: null, row }))]) : null;
     if (sectionEtat) { const t = docxControlTableCompact(rows); if (t) elements.push(t); } // sections « État » sur deux colonnes
+    else if (blocsGroupes) {
+      blocsGroupes.forEach((g) => {
+        if (!(isoTransfo && g.schema)) elements.push(docxSousTitreRemarques(g.titre)); // isolement : le libellé de la mesure sert déjà de titre
+        elements.push(...docxControlesAuto(g.lignes.map((l) => l.row)));
+        // Images du groupe juste en dessous : copies d'écran des mesures de temps, schéma de branchement de la mesure d'isolement.
+        itemsAffiches.filter((it) => it.avecImage && g.lignes.some((l) => l.cle === it.key)).forEach((it) => {
+          const ph = ((eq.controles[sec.key][it.key] || {}).photos || []).filter((x) => x && x.dataUrl);
+          const galerie = ph.length ? docxPhotosCoteACote(ph, 230, 200) : null;
+          if (galerie) elements.push(galerie);
+        });
+        if (g.schema) { const u = genererSchemaIsolementTransfo(eq, g.schema); const dU = u ? dimensionsPng(u) : null; const im = u ? docxImage(u, 400, dU && dU.w ? Math.round((400 * dU.h) / dU.w) : 253) : null; if (im) elements.push(new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { before: 80, after: 120 }, children: [im] })); }
+        if (sec.key === "controles_disjoncteur" && g.lignes.some((l) => l.cle === "moteur_rearmement")) notesMoteurRearmement().forEach((n) => elements.push(docxNormeNote((/écart significatif/.test(n) ? "⚠ " : "") + n), docxSpacer(40)));
+      });
+    }
     else elements.push(...docxControlesAuto(rows)); // les autres : conformes sans mesure deux par ligne, mesures et anomalies ligne par ligne
     // Moteur de réarmement : courant et temps comparés à la visite précédente (écart > 20 % = usure / graissage à vérifier).
-    if (sec.key === "controles_disjoncteur") {
+    function notesMoteurRearmement() {
       const fm = (eq.controles[sec.key].moteur_rearmement || {}).fields || {};
       let prec = null; try { prec = equipementPrecedent(allSites, eq, rapportDate); } catch (e) { /* facultatif */ }
       const pe = prec && prec.eq;
@@ -28758,10 +28872,11 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
         const ec = ((v - w) / w) * 100;
         return `${lib} : ${String(v).replace(".", ",")} ${u} contre ${String(w).replace(".", ",")} ${u} à la visite de ${moisAnneeVisite(prec.date)} (${ec >= 0 ? "+" : ""}${Math.round(ec)} %)${Math.abs(ec) > 20 ? " — écart significatif : vérifier le mécanisme (usure, graissage, ressorts)" : ""}.`;
       }).filter(Boolean);
-      notes.forEach((n) => elements.push(docxNormeNote((/écart significatif/.test(n) ? "⚠ " : "") + n), docxSpacer(40)));
+      return notes;
     }
+    if (sec.key === "controles_disjoncteur" && !blocsGroupes) notesMoteurRearmement().forEach((n) => elements.push(docxNormeNote((/écart significatif/.test(n) ? "⚠ " : "") + n), docxSpacer(40)));
     // Images jointes aux mesures de temps (copie d'écran de l'analyseur…) : sous le tableau, avec leur légende.
-    itemsAffiches.filter((it) => it.avecImage).forEach((it) => {
+    if (!blocsGroupes) itemsAffiches.filter((it) => it.avecImage).forEach((it) => {
       const ph = ((eq.controles[sec.key][it.key] || {}).photos || []).filter((x) => x && x.dataUrl);
       if (!ph.length) return;
       const galerie = docxPhotosCoteACote(ph, 230, 200);
@@ -28771,7 +28886,7 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
       {
         const vI = (eq.controles && eq.controles.mesure_isolement) || {};
         const faits = itemsIsolementTransfo(eq).filter((k) => vI[k] && vI[k].fields && (vI[k].fields.realise === "OUI" || numOf(vI[k].fields.valeur) !== null));
-        const imgs = faits.map((k) => genererSchemaIsolementTransfo(eq, k)).filter(Boolean);
+        const imgs = blocsGroupes ? [] : faits.map((k) => genererSchemaIsolementTransfo(eq, k)).filter(Boolean); // déjà placés sous chaque mesure
         if (imgs.length) {
           const blocs = [new DOCX.Paragraph({ keepNext: true, spacing: { before: 160, after: 60 }, children: [new DOCX.TextRun({ text: "Schémas de mesure", bold: true, size: 17, color: DOCX_BLUE })] })];
           for (let i = 0; i < imgs.length; i += 2) {
