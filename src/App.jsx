@@ -5886,10 +5886,12 @@ const CONCLUSION_INTERVENTION = ["Conforme", "Conforme avec réserves", "Non con
 function nextNumeroRI(interventions) {
   const year = new Date().getFullYear();
   // Numérotation CRI (compte rendu d'intervention) ; les anciens numéros RI-AAAA-NNN de l'année sont pris en compte pour ne pas créer de doublon.
-  const motif = new RegExp(`^C?RI-${year}-(\\d+)`);
+  const motif = new RegExp(`^(?:HTM-)?C?RI-${year}-(\\d+)`);
   const n = interventions.reduce((max, i) => { const m = motif.exec(i.numeroRI || ""); return m ? Math.max(max, Number(m[1])) : max; }, 0) + 1;
-  return `CRI-${year}-${String(n).padStart(3, "0")}`;
+  return `HTM-CRI-${year}-${String(n).padStart(3, "0")}`;
 }
+// Numéro affiché : préfixe HTM- ajouté aux anciens numéros CRI-AAAA-NNN (le numéro enregistré ne change pas).
+const numeroCRI = (n) => { const t = String(n || ""); return /^C?RI-\d{4}-/.test(t) ? "HTM-" + t : t; };
 
 function emptyEquipementIv() {
   return { id: uid(), type: "", constructeur: "", modele: "", numeroSerie: "", localisation: "", reference: "", etat: "Conforme", remarque: "" };
@@ -6077,6 +6079,14 @@ function ivExportWarnings(iv, sites = []) {
   if (!iv.date) w.push("La date d'intervention n'est pas renseignée");
   if (!iv.technicien) w.push("Le technicien principal n'est pas renseigné");
   if (!iv.validation.signatureClient && !iv.validation.signatureHT) w.push("Aucune signature (client ou technicien) n'a été enregistrée");
+  // Action prioritaire sur un équipement seulement « Dégradé » (même contrôle que pour le rapport HTM-MP).
+  { const st = (sites || []).find((x) => x.id === iv.linkedSiteId);
+    (iv.equipements || []).forEach((e) => {
+      if ((e.etat || "") !== "Dégradé") return;
+      const src = st && e.sourceEquipementId ? (st.equipements || []).find((x) => x.id === e.sourceEquipementId) : null;
+      let t = ""; try { t = src ? texteRemarquesRapport(src, contexteRemarquesSite(st)) : String(e.remarque || ""); } catch (err) { t = ""; }
+      if (/—\s*Prioritaire/i.test(t)) w.push(`${[e.type, e.reference].filter(Boolean).join(" — ") || "Équipement"} : action prioritaire préconisée alors que l'état est « Dégradé » — état à vérifier`);
+    }); }
   return w;
 }
 function overallRank(site) {
@@ -9403,7 +9413,7 @@ function RappelInterventionsNonCloturees({ interventions, onOpen }) {
           <div key={iv.id} onClick={() => onOpen(iv.id)} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 10px", background: "#F7F8FA", border: "1px solid #D8DEE5", borderRadius: 8, cursor: "pointer" }}>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: 12.5, fontWeight: 700, color: "#1A1F26", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{iv.client || "Client non renseigné"}</div>
-              <div style={{ fontSize: 11, color: "#5B6B7D" }}>{iv.numeroRI} · {iv.date}</div>
+              <div style={{ fontSize: 11, color: "#5B6B7D" }}>{numeroCRI(iv.numeroRI)} · {iv.date}</div>
             </div>
             <ChevronRight size={14} color="#9AA5B1" />
           </div>
@@ -18635,9 +18645,11 @@ function fmtMesure(m) {
 // ----- Remarques destinées au client : courtes, sans marque ni référence de pièce -----
 // Remplacement effectué, formulé pour le client (catégorie seule).
 function familleRemplacement(r) { const c = String(r.categorie || "Pièce"); return /^ventilat/i.test(c) ? "Ventilateurs" : c.replace(/\s*—\s*(modèle|lot)\s*\d+$/i, ""); }
+// Accord du participe avec la pièce : « batteries … remplacées », « ventilateurs … remplacés ».
+const pieceFeminine = (fam) => /^(batteries?|cartes?|cellules?|alimentations?|selfs?)\b/i.test(String(fam || "").trim());
 function texteRemplacementClient(r) {
   const fam = familleRemplacement(r);
-  return r.partiel && r.quantite && r.total ? `${fam} : ${r.quantite} sur ${r.total} remplacés lors de cette visite` : `${fam} : remplacement effectué lors de cette visite`;
+  return r.partiel && r.quantite && r.total ? `${fam} : ${r.quantite} sur ${r.total} remplacé${pieceFeminine(fam) ? "e" : ""}s lors de cette visite` : `${fam} : remplacement effectué lors de cette visite`;
 }
 // Action notée par le technicien qui décrit une correction déjà faite sur place (« resserré au couple », « nettoyé »…) — et non une action à prévoir.
 function actionCorrective(action) {
@@ -18919,10 +18931,10 @@ function analyserAnomaliesEquipement(eq, contexte) {
   familles.forEach((g, fam) => {
     const precis = g.sousGroupes.size ? ` (${[...g.sousGroupes].join(", ")})` : "";
     const quand = g.partiels.length
-      ? `${g.partiels.map((r) => `${r.quantite} sur ${r.total}`).join(", ")} remplacés lors de cette visite ; autres à remplacer (échéance ${g.annee}${g.annee < anneeActuelle ? " dépassée" : ""})`
+      ? `${g.partiels.map((r) => `${r.quantite} sur ${r.total}`).join(", ")} remplacé${pieceFeminine(fam) ? "e" : ""}s lors de cette visite ; autres à remplacer (échéance ${g.annee}${g.annee < anneeActuelle ? " dépassée" : ""})`
       : g.annee < anneeActuelle ? `échéance de remplacement dépassée (${g.annee})` : `remplacement à prévoir cette année (${g.annee})`;
     const partiel = "";
-    const sujet = `les ${fam.charAt(0).toLowerCase() + fam.slice(1)}${g.partiels.length ? " restants" : ""}${precis ? " (" + [...g.sousGroupes].join(", ").toLowerCase() + ")" : ""}`;
+    const sujet = `les ${fam.charAt(0).toLowerCase() + fam.slice(1)}${g.partiels.length ? (pieceFeminine(fam) ? " restantes" : " restants") : ""}${precis ? " (" + [...g.sousGroupes].join(", ").toLowerCase() + ")" : ""}`;
     ajouter(`${fam}${precis} : ${partiel}${quand}.`, 1, "usure", sujet);
   });
   // Équipement modulaire : modules en défaut et redondance N+x avec la charge mesurée.
@@ -21606,9 +21618,9 @@ function InterventionEditor({ iv, update, onBack, onDelete, onPrint, sites = [] 
   const duree = dureeIntervention(iv.heureDebut, iv.heureFin);
 
   function envoyerParMail() {
-    const subject = encodeURIComponent(`Compte rendu d'intervention ${iv.numeroRI} — ${iv.client || ""}`);
+    const subject = encodeURIComponent(`Compte rendu d'intervention ${numeroCRI(iv.numeroRI)} — ${iv.client || ""}`);
     const body = encodeURIComponent(
-      `Bonjour,\n\nVeuillez trouver ci-joint le compte rendu d'intervention ${iv.numeroRI} du ${dateFrIso(iv.date)} concernant le site ${iv.site || ""}.\n\n(Pensez à joindre le document Word généré via le bouton « Rapport Word » avant l'envoi.)\n\nCordialement,\n${iv.technicien || "HT Maintenance"}`
+      `Bonjour,\n\nVeuillez trouver ci-joint le compte rendu d'intervention ${numeroCRI(iv.numeroRI)} du ${dateFrIso(iv.date)} concernant le site ${iv.site || ""}.\n\n(Pensez à joindre le document Word généré via le bouton « Rapport Word » avant l'envoi.)\n\nCordialement,\n${iv.technicien || "HT Maintenance"}`
     );
     const to = iv.emailClient || "";
     window.open(`mailto:${to}?subject=${subject}&body=${body}`, "_blank");
@@ -21621,7 +21633,7 @@ function InterventionEditor({ iv, update, onBack, onDelete, onPrint, sites = [] 
       <Card style={{ marginBottom: 18 }}>
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
           <div>
-            <div style={{ fontSize: 11, color: "#5B6B7D", fontWeight: 600, letterSpacing: 0.5, textTransform: "uppercase" }}>{iv.numeroRI}</div>
+            <div style={{ fontSize: 11, color: "#5B6B7D", fontWeight: 600, letterSpacing: 0.5, textTransform: "uppercase" }}>{numeroCRI(iv.numeroRI)}</div>
             <h2 style={{ margin: "2px 0 0", fontSize: 18, fontWeight: 700, color: "#1A1F26" }}>{iv.client || "Client à renseigner"}</h2>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -23429,7 +23441,7 @@ function RapportsView({ sites, archives = null, interventions, onOpenSite, onOpe
                 </div>
                 {ivDuSite(s).length > 0 && (
                   <div style={{ marginTop: 6, display: "flex", gap: 6, flexWrap: "wrap" }}>
-                    {ivDuSite(s).map((iv) => <span key={iv.id} onClick={() => onOpenIntervention(iv.id)} style={{ fontSize: 11.5, color: "#0A5DA8", background: "#EEF4FB", borderRadius: 6, padding: "2px 8px", cursor: "pointer" }}>{iv.numeroRI} · {dateFrCourte(iv.date)}</span>)}
+                    {ivDuSite(s).map((iv) => <span key={iv.id} onClick={() => onOpenIntervention(iv.id)} style={{ fontSize: 11.5, color: "#0A5DA8", background: "#EEF4FB", borderRadius: 6, padding: "2px 8px", cursor: "pointer" }}>{numeroCRI(iv.numeroRI)} · {dateFrCourte(iv.date)}</span>)}
                   </div>
                 )}
               </div>
@@ -23563,7 +23575,7 @@ function FicheEquipementHistorique({ p, interventions, onRetour, onOpenSite, onO
             const auto = e && equipementRICorrespond(iv, e, p, ids) === "auto";
             return (
               <div key={iv.id} onClick={() => onOpenIntervention(iv.id)} style={{ display: "flex", gap: 10, alignItems: "center", padding: "7px 0", borderBottom: "1px solid #E2E6EB", cursor: "pointer", fontSize: 12.5, flexWrap: "wrap" }}>
-                <b>{iv.numeroRI}</b><span>{dateFrCourte(iv.date)}</span>{e?.etat && <StatusBadge label={e.etat} size="sm" />}
+                <b>{numeroCRI(iv.numeroRI)}</b><span>{dateFrCourte(iv.date)}</span>{e?.etat && <StatusBadge label={e.etat} size="sm" />}
                 {auto && <span title="Ancien CRI sans lien direct : rattaché par client, site, type et n° de série / repère" style={{ fontSize: 10.5, color: "#8B96A3", border: "1px solid #D8DEE5", borderRadius: 999, padding: "1px 7px" }}>rapprochement auto</span>}
                 <span style={{ color: "#5B6B7D", flex: "1 1 200px" }}>{String(e?.remarque || "").slice(0, 120)}</span>
                 <ChevronRight size={14} color="#9AA5B1" />
@@ -24051,7 +24063,7 @@ function InterventionsOverview({ interventions, sites, onOpen, onCreate, onPlani
   const filtered = useMemo(() => {
     if (!query.trim()) return interventions;
     const q = query.toLowerCase();
-    return interventions.filter((iv) => (iv.numeroRI + " " + iv.client + " " + iv.site + " " + iv.technicien).toLowerCase().includes(q));
+    return interventions.filter((iv) => (numeroCRI(iv.numeroRI) + " " + iv.client + " " + iv.site + " " + iv.technicien).toLowerCase().includes(q));
   }, [interventions, query]);
 
   const sorted = useMemo(() => [...filtered].sort((a, b) => new Date(b.date) - new Date(a.date)), [filtered]);
@@ -24081,14 +24093,14 @@ function InterventionsOverview({ interventions, sites, onOpen, onCreate, onPlani
       style={{ background: "#FFFFFF", border: "1px solid #D8DEE5", borderRadius: 12, padding: "13px 16px", cursor: "pointer" }}
       onMouseEnter={(e) => (e.currentTarget.style.borderColor = "#9AA5B1")} onMouseLeave={(e) => (e.currentTarget.style.borderColor = "#D8DEE5")}
     >
-      <div className="iv-row-meta hide-mobile" style={{ flex: "0 0 100px", fontSize: 11.5, color: "#5B6B7D", fontWeight: 700 }}>{iv.numeroRI}</div>
+      <div className="iv-row-meta hide-mobile" style={{ flex: "0 0 130px", fontSize: 11.5, color: "#5B6B7D", fontWeight: 700 }}>{numeroCRI(iv.numeroRI)}</div>
       <div className="iv-row-main" style={{ flex: "1 1 220px", minWidth: 0 }}>
         <div style={{ fontSize: 13.5, fontWeight: 700, color: "#1A1F26", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: 6 }}>
           {groupeMode !== "client" && (iv.client || "Client non renseigné")}
           {estPlanifiee(iv) && <span title="Planifiée, pas encore commencée" style={{ fontSize: 10, color: "#0A5DA8", background: "rgba(10,93,168,0.1)", padding: "2px 6px", borderRadius: 4, fontWeight: 700 }}>PLANIFIÉE</span>}
           {estCloturee(iv) && <span title="Clôturée (signée client + technicien)" style={{ fontSize: 10, color: "#0F8A5F", background: "rgba(15,138,95,0.1)", padding: "2px 6px", borderRadius: 4, fontWeight: 700 }}>CLÔTURÉE</span>}
         </div>
-        <div style={{ fontSize: 12, color: "#5B6B7D" }}>{iv.numeroRI} · {iv.site || "—"}{groupeMode === "technicien" ? "" : iv.technicien ? " · " + iv.technicien : ""}</div>
+        <div style={{ fontSize: 12, color: "#5B6B7D" }}>{numeroCRI(iv.numeroRI)} · {iv.site || "—"}{groupeMode === "technicien" ? "" : iv.technicien ? " · " + iv.technicien : ""}</div>
       </div>
       <div className="iv-row-meta" style={{ flex: "0 0 100px", fontSize: 12, color: "#3E4A5C" }}>{iv.date}</div>
       <div className="iv-row-meta" style={{ flex: "0 0 120px" }}><StatusBadge label={iv.conclusion} /></div>
@@ -24276,10 +24288,10 @@ function evenementsCalendrier(sites, interventions) {
     });
     out.push({
       uid: `ri-${iv.id}@ht-maintenance`, techniciens, date: iv.date, dateFin: iv.dateFin || "", heureDebut: iv.heureDebut || "", heureFin: iv.heureFin || "",
-      titre: `${siteNom}${iv.client ? ` — ${iv.client}` : ""} · Intervention ${iv.numeroRI || ""}`.trim(),
+      titre: `${siteNom}${iv.client ? ` — ${iv.client}` : ""} · Intervention ${numeroCRI(iv.numeroRI) || ""}`.trim(),
       adresse,
       description: [
-        `Site : ${siteNom}`, iv.client && `Client : ${iv.client}`, iv.numeroRI && `Rapport : ${iv.numeroRI}${iv.statut ? ` (${iv.statut})` : ""}`,
+        `Site : ${siteNom}`, iv.client && `Client : ${iv.client}`, numeroCRI(iv.numeroRI) && `Rapport : ${numeroCRI(iv.numeroRI)}${iv.statut ? ` (${iv.statut})` : ""}`,
         adresse && `Adresse : ${adresse}`, adresse && `Itinéraire (Plans) : ${lienItineraire(adresse)}`, adresse && `Itinéraire (Google Maps) : ${lienGoogleMaps(adresse)}`,
         ...lignesContact(s && s.contactSite), !(s && s.contactSite && s.contactSite.email) && iv.emailClient && `E-mail : ${iv.emailClient}`,
         techniciens.length && `Technicien(s) : ${techniciens.join(", ")}`,
@@ -24420,7 +24432,7 @@ function buildCalendarEvents(sites, interventions) {
   });
   interventions.forEach((iv) => {
     if (iv.date) {
-      events.push({ id: "iv-" + iv.id, dateISO: iv.date, kind: "intervention", label: iv.client || "Client non renseigné", sub: iv.numeroRI, statusLabel: iv.conclusion, refId: iv.id, technicien: iv.technicien || "" });
+      events.push({ id: "iv-" + iv.id, dateISO: iv.date, kind: "intervention", label: iv.client || "Client non renseigné", sub: numeroCRI(iv.numeroRI), statusLabel: iv.conclusion, refId: iv.id, technicien: iv.technicien || "" });
     }
   });
   return events;
@@ -30664,11 +30676,13 @@ function pointImportantEquipementRI(e, site) {
   const texte = src ? texteRemarquesRapport(src, contexteRemarquesSite(site)) : String(e.remarque || "");
   if (remarquesStructurees(texte)) { const p = parserSectionsRemarques(texte.split("\n")); constats = p.constats; precos = p.preconisations; }
   else constats = String(texte).split(/\n|(?<=\.)\s+(?=[A-ZÉ])/).map((x) => x.trim().replace(/^[•\-–*]\s*/, "")).filter(Boolean);
-  constats = constats.filter((c) => !/^Aucune anomalie|remplacement effectué|remplacés lors de cette visite/i.test(c));
+  constats = constats.filter((c) => !/^Aucune anomalie|remplacement effectué|remplacée?s lors de cette visite/i.test(c));
   if (!constats.length) return null;
   // Première phrase seulement, puis coupure propre si elle reste trop longue.
   const court = (t, n) => { const x = String(t).replace(/\s+/g, " ").trim().split(/\.\s+(?=[A-ZÉÈÀ])/)[0].replace(/[.\s]+$/, ""); return x.length > n ? x.slice(0, n).replace(/\s+\S*$/, "") + "…" : x; };
-  return { constat: court(constats[0], 170), preco: precos.length ? court(String(precos[0]).replace(/\s*—\s*Prioritaire\.?$/i, ""), 120) : "", prioritaire: precos.length ? /Prioritaire/i.test(precos[0]) : false, autres: constats.length - 1 };
+  // Jusqu'à deux constats (les plus graves d'abord, dans l'ordre des remarques).
+  const deux = constats.slice(0, 2).map((c) => court(c, constats.length > 1 ? 140 : 170));
+  return { constat: deux.join(" ; "), preco: precos.length ? court(String(precos[0]).replace(/\s*—\s*Prioritaire\.?$/i, ""), 120) : "", prioritaire: precos.length ? /Prioritaire/i.test(precos[0]) : false, autres: Math.max(0, constats.length - 2) };
 }
 // Synthèse minimale en deux phrases : ce qui a été fait, puis le bilan des équipements contrôlés.
 function phraseSyntheseIntervention(iv, tousTechniciens) {
@@ -30708,7 +30722,7 @@ function docxEnteteIntervention(iv, couleurStatut) {
       children: [
         new DOCX.Paragraph({ spacing: { before: 0, after: 0 }, children: logo ? [logo] : [] }),
         new DOCX.Paragraph({ spacing: { before: 240, after: 0 }, children: [new DOCX.TextRun({ text: "COMPTE RENDU D'INTERVENTION", bold: true, color: DOCX_AMBER, size: 17, characterSpacing: 50 })] }),
-        new DOCX.Paragraph({ spacing: { before: 100, after: 60 }, children: [new DOCX.TextRun({ text: iv.numeroRI || "Compte rendu d'intervention", bold: true, color: DOCX_WHITE, size: 56 })] }),
+        new DOCX.Paragraph({ spacing: { before: 100, after: 60 }, children: [new DOCX.TextRun({ text: numeroCRI(iv.numeroRI) || "Compte rendu d'intervention", bold: true, color: DOCX_WHITE, size: 56 })] }),
         new DOCX.Paragraph({ spacing: { before: 0, after: 0 }, children: [new DOCX.TextRun({ text: [iv.client, iv.site].filter(Boolean).join("  —  "), color: DOCX_SILVER, size: 22 })] }),
         new DOCX.Paragraph({ spacing: { before: 220, after: 0 }, indent: { right: 7400 }, border: { bottom: { style: DOCX.BorderStyle.SINGLE, size: 30, color: DOCX_AMBER, space: 1 } }, children: [new DOCX.TextRun({ text: "", size: 4 })] }),
         new DOCX.Paragraph({ spacing: { before: 0, after: 0 }, children: [new DOCX.TextRun({ text: "", size: 12 })] }),
@@ -30738,17 +30752,20 @@ function phrasesSyntheseRI(iv, site) {
   liste.forEach((e) => { const r = RANK_OF[e.etat || "Conforme"] ?? 0; if (r >= 2) c.defaillant++; else if (r === 1) c.degrade++; else if (r < 0) c.nonRealise++; else c.conforme++; });
   const preventive = !!iv.nature?.preventive;
   const nomSite = iv.site || site?.nom || "";
-  const ph = [`Lors de cette intervention${preventive ? " de maintenance préventive" : ""}${nomSite ? " sur le site " + citer(nomSite) : ""}, ${n > 1 ? n + " équipements ont été contrôlés" : "1 équipement a été contrôlé"}.`];
-  if (c.conforme === n) ph.push(n > 1 ? "Tous les équipements sont conformes." : "Cet équipement est conforme.");
-  else if (n === 1) ph.push(c.nonRealise ? "La maintenance de cet équipement n'a pas pu être réalisée." : `Cet équipement est ${c.defaillant ? "défaillant" : "dégradé"}.`);
+  // Le décompte des équipements figure déjà dans la synthèse de l'intervention, en tête du compte rendu : l'encadré n'en garde que l'appréciation.
+  const phDecompte = [`Lors de cette intervention${preventive ? " de maintenance préventive" : ""}${nomSite ? " sur le site " + citer(nomSite) : ""}, ${n > 1 ? n + " équipements ont été contrôlés" : "1 équipement a été contrôlé"}.`];
+  const ph = [];
+  if (c.conforme === n) phDecompte.push(n > 1 ? "Tous les équipements sont conformes." : "Cet équipement est conforme.");
+  else if (n === 1) phDecompte.push(c.nonRealise ? "La maintenance de cet équipement n'a pas pu être réalisée." : `Cet équipement est ${c.defaillant ? "défaillant" : "dégradé"}.`);
   else {
     const parts = [];
     if (c.conforme) parts.push(c.conforme > 1 ? `${c.conforme} sont conformes` : "1 est conforme");
     if (c.degrade) parts.push(c.degrade > 1 ? `${c.degrade} sont dégradés` : "1 est dégradé");
     if (c.defaillant) parts.push(c.defaillant > 1 ? `${c.defaillant} sont défaillants` : "1 est défaillant");
     if (c.nonRealise) parts.push(c.nonRealise > 1 ? `${c.nonRealise} n'ont pas pu être contrôlés` : "1 n'a pas pu être contrôlé");
-    ph.push(`Parmi eux, ${listeFr(parts)}.`);
+    phDecompte.push(`Parmi eux, ${listeFr(parts)}.`);
   }
+  void phDecompte;
   const renvoi = site || preventive ? "le rapport de maintenance qui vous sera transmis" : "les remarques de l'intervention";
   if (c.defaillant) ph.push(`Des défaillances ont été constatées : une remise en conformité rapide est à prévoir sur les équipements concernés (détail dans ${renvoi}).`);
   else if (c.degrade) ph.push(`Aucune défaillance n'a été constatée, mais certains équipements présentent une dégradation qu'il convient de surveiller ou de corriger (détail dans ${renvoi}).`);
