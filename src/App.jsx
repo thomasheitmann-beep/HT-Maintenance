@@ -18143,6 +18143,13 @@ function DisjoncteurRelaisPanel({ eq, update, custom, onAddCustom, onChangeCusto
                   {(() => { const ev = evalEssaiRelais(eq, s); return ev && ev.masque ? <span style={{ flexBasis: "100%", fontSize: 11.5, color: "#B5730A" }}>⚠ Temps relevé conforme au {ev.masque.nom} ({ev.masque.tol.min} – {ev.masque.tol.max} {ev.masque.tol.unite}) : seuil masqué, {ev.masque.nom} non inhibé pendant l'essai — refaire l'essai en inhibant le {ev.masque.nom}.</span> : null; })()}
                   <AutoTextArea className="champ-action" placeholder="Action" value={s.essai.action} onChange={(v) => setEssai(s.id, { action: v })} style={{ width: actionInputWidth(s.essai.action), padding: "5px 7px", fontSize: 12 }} />
                   {s.essai.etatAuto && <span title="État déterminé d'après les temps mesurés et la tolérance attendue ; modifiable à la main" style={{ fontSize: 10, fontWeight: 700, color: "#0A5DA8", background: "rgba(10,93,168,0.08)", padding: "2px 6px", borderRadius: 5 }}>auto</span>}
+                  {(() => {
+                    // État choisi à la main (ou hérité d'avant le calcul automatique) différent de l'état calculé : retour au calcul en un clic.
+                    if (s.essai.etatAuto) return null;
+                    const evA = evalEssaiRelais(eq, s);
+                    if (!evA || evA.etat === s.essai.etat) return null;
+                    return <button type="button" onClick={() => setEssai(s.id, { etatManuel: false, etatAuto: true })} title="Revenir à l'état calculé d'après les temps mesurés et la tolérance attendue" style={{ ...btnGhost(BRAND.blue), padding: "3px 8px", fontSize: 11 }}>↺ auto : {evA.etat}</button>;
+                  })()}
                   <EtatRapide value={s.essai.etat} onChange={(__v) => setEssai(s.id, { etat: __v, etatManuel: true, etatAuto: false })} />
                 </div>
               </div>
