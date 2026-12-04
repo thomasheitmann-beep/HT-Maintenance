@@ -50,6 +50,9 @@ const I = (key, label, fields) => ({
 const S = (key, label, fields) => ({ key, label, kind: "setting", fields: fields || [] });
 
 const F = (key, label, unit, options, defaultValue) => ({ key, label, unit, options, defaultValue });
+// Tolérance / repère de pratique (non issu d'une norme) : modifiable par le technicien, pré-rempli avec la valeur usuelle, imprimé dans le rapport.
+const PARAM = (key, label, unit, defaultValue, extra = {}) => ({ key, label, unit, defaultValue, parametre: true, ...extra });
+const valParam = (f, key, def) => numOf((f || {})[key]) ?? def;
 
 /* ---- Listes déroulantes reprises des validations de données Excel ---- */
 const LISTE_INTERVENANTS = ["Thomas HEITMANN"];
@@ -1202,7 +1205,8 @@ function plageTempsManoeuvre(eq, key) {
   const refCatalogue = !t || ref === null || (t.ref != null && ref === t.ref);
   if (t && refCatalogue && (t.min != null || t.max != null)) return { min: t.min ?? null, max: t.max ?? null, libelle: texteRepereTemps(cat.nom, t, cat.source).replace(/ — source.*$/, ""), constructeur: true };
   if (ref === null || ref === 0) return null;
-  return { min: Math.round(ref * 0.8 * 10) / 10, max: Math.round(ref * 1.2 * 10) / 10, libelle: `${t && t.ref === ref ? `valeur constructeur ${cat.nom}` : "référence"} ${String(ref).replace(".", ",")} ms ± 20 %`, constructeur: !!(t && t.ref === ref) };
+  const e = valParam(f, "ecart_admis", 20);
+  return { min: Math.round(ref * (1 - e / 100) * 10) / 10, max: Math.round(ref * (1 + e / 100) * 10) / 10, libelle: `${t && t.ref === ref ? `valeur constructeur ${cat.nom}` : "référence"} ${String(ref).replace(".", ",")} ms ± ${String(e).replace(".", ",")} %`, constructeur: !!(t && t.ref === ref) };
 }
 // Choix du disjoncteur : pré-remplit les références de temps (si vides ou issues d'un choix précédent).
 function appliquerTempsConstructeur(eq) {
@@ -2110,8 +2114,9 @@ const TENSION_ISOLEMENT = ["200", "500", "1000", "2500", "5000", "10000", "15000
 const LISTE_COURANT_ESSAI_CONTACT = ["100", "200", "300", "500", "1000"];
 // Une seule tension d'injection est utilisée du début à la fin de l'essai (CEI 60076-3 / IEEE 43) —
 // le type de mesure indique simplement jusqu'où l'essai a été poussé : lecture instantanée
-// (standard), ou lecture prolongée avec calcul du ratio (PI à 10/1 min, DAR à 60/10 s).
-const LISTE_TYPE_MESURE_ISOLEMENT = ["Standard (lecture instantanée)", "PI (Indice de Polarisation, 10/1 min)", "DAR (Absorption Diélectrique, 60/10 s)"];
+// (standard), ou lecture prolongée avec calcul du ratio (PI à 10/1 min, DAR à 60/30 s — définition Megger : DAR = IR60s / IR30s).
+const LISTE_TYPE_MESURE_ISOLEMENT = ["Standard (lecture instantanée)", "PI (Indice de Polarisation, 10/1 min)", "DAR (Absorption Diélectrique, 60/30 s)"];
+const ANCIEN_TYPE_DAR = "DAR (Absorption Diélectrique, 60/10 s)";
 const UNITE_ISOLEMENT = ["GΩ", "MΩ", "Ω"];
 
 const L1L2L3 = (unit) => [F("l1", "L1", unit), F("l2", "L2", unit), F("l3", "L3", unit)];
@@ -2124,15 +2129,17 @@ const seuilMaxSeul = (label, unit, unitFrom, phaseKeys, compute) => [
 // Continuité des masses : repère ≤ 100 mΩ (liaisons équipotentielles et circuit de terre d'un poste ; la valeur d'un constructeur ou d'un cahier des charges prime).
 const CHAMPS_CONTINUITE_MASSES = [
   F("valeur", "Valeur", "mΩ"), F("courantEssai", "Courant d'essai", "mA", ["200", "500", "1000"], "1000"),
-  ...seuilMaxSeul("Seuil indicatif", "mΩ", "valeur", [], (f) => (numOf(f.valeur) === null ? "" : 100)),
+  PARAM("seuil_admis", "Seuil admis", "mΩ", "100"),
+  ...seuilMaxSeul("Seuil indicatif", "mΩ", "valeur", [], (f) => (numOf(f.valeur) === null ? "" : valParam(f, "seuil_admis", 100))).map((d) => (d.key === "tol_max" ? { ...d, hidden: true, horsRapport: true } : d)),
 ];
 // Résistances de contact par phase (disjoncteur BT, jonctions de jeu de barres) : sans valeur constructeur, la pratique courante compare les
 // phases entre elles — une phase à plus de 1,5 × la plus faible signale un contact dégradé (serrage, oxydation, usure).
 const CHAMPS_CONTACTS_PAR_PHASE = [
   ...L1L2L3("µΩ"), F("n", "N", "µΩ"), F("courantEssai", "Courant d'essai", "A", LISTE_COURANT_ESSAI_CONTACT),
-  ...seuilMaxSeul("Écart max admis (+50 %)", "µΩ", "l1", ["l1", "l2", "l3"], (f) => {
+  PARAM("ecart_admis", "Écart admis / phase la plus faible", "%", "50"),
+  ...seuilMaxSeul("Seuil max (écart admis)", "µΩ", "l1", ["l1", "l2", "l3"], (f) => {
     const v = [numOf(f.l1), numOf(f.l2), numOf(f.l3)].filter((x) => x !== null && x > 0);
-    return v.length < 2 ? "" : Math.round(Math.min(...v) * 1.5 * 100) / 100;
+    return v.length < 2 ? "" : Math.round(Math.min(...v) * (1 + valParam(f, "ecart_admis", 50) / 100) * 100) / 100;
   }),
 ];
 // Bobine de déclenchement : Rd mesurée comparée à la valeur nominale constructeur ± tolérance (10 % par défaut).
@@ -2146,19 +2153,23 @@ const CHAMPS_BOBINE_DECLENCHEMENT = [
 // (contacts usuels de quelques dizaines de µΩ). Ancien seuil saisi à la main (autre que l'ancien défaut 940 µΩ) : conservé.
 const CHAMPS_CONTACTS_CHAMBRES = [
   ...L1L2L3("µΩ"), F("reference", "Valeur de référence constructeur", "µΩ"), F("courantEssai", "Courant d'essai", "A", LISTE_COURANT_ESSAI_CONTACT),
+  PARAM("ecart_admis", "Écart admis sur la référence", "%", "20", { visibleSi: (f) => !!numOf(f.reference) }),
+  PARAM("seuil_sans_reference", "Seuil admis sans référence", "µΩ", "100", { visibleSi: (f) => !numOf(f.reference), horsRapport: true }), // le rapport donne déjà « Seuil max »
   ...seuilMaxSeul("Seuil max", "µΩ", "l1", ["l1", "l2", "l3"], (f) => {
     if ([f.l1, f.l2, f.l3].every((x) => numOf(x) === null)) return "";
     const ref = numOf(f.reference);
-    if (ref) return Math.round(ref * 1.2 * 100) / 100;
+    if (ref) return Math.round(ref * (1 + valParam(f, "ecart_admis", 20) / 100) * 100) / 100;
     const ancien = numOf(f.tolerance);
-    return ancien && ancien !== 940 ? ancien : 100;
+    return ancien && ancien !== 940 ? ancien : valParam(f, "seuil_sans_reference", 100);
   }),
 ];
 // Temps d'ouverture / de fermeture : synchronisme entre pôles, repère ≤ 3,3 ms (1/6 de période à 50 Hz, valeur usuelle des constructeurs).
 const champsTempsManoeuvre = () => [
   ...L1L2L3("ms"), F("synchronisme", "Synchronisme (ensemble des phases)", "ms"), F("reference", "Valeur de référence constructeur", "ms"),
   { key: "repereConstructeur", label: "Repère constructeur", longText: true, compute: (f) => (f.repereSource && (String(f.reference ?? "").trim() === "" || (f.referenceAuto != null && String(f.reference) === String(f.referenceAuto))) ? f.repereSource : "") },
-  ...seuilMaxSeul("Synchronisme max", "ms", "synchronisme", [], (f) => (numOf(f.synchronisme) === null ? "" : 3.3)),
+  PARAM("ecart_admis", "Écart admis sur la référence", "%", "20", { visibleSi: (f) => !!numOf(f.reference) }),
+  PARAM("synchronisme_max", "Synchronisme max admis", "ms", "3.3"),
+  ...seuilMaxSeul("Synchronisme max", "ms", "synchronisme", [], (f) => (numOf(f.synchronisme) === null ? "" : valParam(f, "synchronisme_max", 3.3))).map((d) => (d.key === "tol_max" ? { ...d, hidden: true, horsRapport: true } : d)),
 ];
 // Temps mécanique : une seule valeur, le temps complet (commande bobine + mécanisme + ouverture des contacts).
 const CHAMPS_TEMPS_MECANIQUE = [F("temps", "Temps mécanique", "ms")];
@@ -2167,17 +2178,23 @@ const CHAMPS_TEMPS_MECANIQUE = [F("temps", "Temps mécanique", "ms")];
 // la moyenne des 3 phases déjà mesurées. Seuil issu de la pratique courante des essais de
 // résistance d'enroulement (transformateurs ≥ 1,6 MVA) — pas une clause IEC unique et universelle,
 // à la différence du ±0,5 % du rapport de transformation (CEI 60076-1).
+// Écart entre phases (max − min) / moyenne, comparé à un écart admis modifiable (repère de pratique, pas une valeur de norme).
+// La plage affichée est celle dans laquelle chaque phase doit se trouver pour que l'écart reste admis : [max − e × moy ; min + e × moy].
 function L1L2L3AvecToleranceEcart(unit, pourcentage = 2, uniteAffichage = null) {
-  const moyenneEtEcart = (sens) => (f) => {
+  const stats = (f) => {
     const vals = [numOf(f.l1), numOf(f.l2), numOf(f.l3)].filter((v) => v !== null);
-    if (vals.length < 2) return ""; // pas assez de phases saisies pour un écart significatif
+    if (vals.length < 2) return null; // pas assez de phases saisies pour un écart significatif
     const moyenne = vals.reduce((a, b) => a + b, 0) / vals.length;
-    return Math.round(moyenne * (1 + (sens * pourcentage) / 100) * 1000) / 1000;
+    const e = (numOf(f.ecart_admis) ?? pourcentage) / 100;
+    return { moyenne, min: Math.min(...vals), max: Math.max(...vals), e };
   };
+  const arr = (x) => Math.round(x * 10000) / 10000;
   return [
     ...L1L2L3(unit).map((f) => (uniteAffichage ? { ...f, uniteAffichage } : f)),
-    { key: "tol_min", label: `Tolérance min (écart inter-phases ≤ ${pourcentage}%)`, unit, unitFrom: "l1", compute: moyenneEtEcart(-1) },
-    { key: "tol_max", label: `Tolérance max (écart inter-phases ≤ ${pourcentage}%)`, unit, unitFrom: "l1", compute: moyenneEtEcart(1) },
+    PARAM("ecart_admis", "Écart admis entre phases", "%", String(pourcentage), { placeholder: String(pourcentage) }),
+    { key: "ecart_phases", label: "Écart entre phases (calculé)", unit: "%", compute: (f) => { const st = stats(f); return st && st.moyenne ? Math.round(((st.max - st.min) / st.moyenne) * 1000) / 10 : ""; } },
+    { key: "tol_min", label: "Plage admise min (écart entre phases)", unit, unitFrom: "l1", horsRapport: true, compute: (f) => { const st = stats(f); return st ? arr(st.max - st.e * st.moyenne) : ""; } },
+    { key: "tol_max", label: "Plage admise max (écart entre phases)", unit, unitFrom: "l1", horsRapport: true, compute: (f) => { const st = stats(f); return st ? arr(st.min + st.e * st.moyenne) : ""; } },
   ];
 }
 
@@ -2965,12 +2982,15 @@ function rapportTransformationHorsTolerance(eq) {
 }
 // Vrai si au moins un gradin de l'équipement a un courant mesuré hors tolérance (±10 % du courant
 // théorique) — utilisé pour rappeler au technicien de bien répercuter l'anomalie dans l'état final.
+// Écart admis sur le courant d'un gradin (repère de pratique, 10 % par défaut, modifiable dans l'identification).
+const tolGradin = (eq) => (numOf(eq && eq.identification && eq.identification.ecartGradinsAdmis) ?? 10) / 100;
+const bornesGradin = (eq, iTheo) => (iTheo === null || iTheo === undefined ? { tolMin: null, tolMax: null } : { tolMin: Math.round(iTheo * (1 - tolGradin(eq)) * 100) / 100, tolMax: Math.round(iTheo * (1 + tolGradin(eq)) * 100) / 100 });
 function gradinsHorsTolerance(eq) {
   if (eq.type !== "Batterie de compensation") return false;
   return (eq.controles.gradins_dynamique || []).some((g) => {
     const iTheo = gradinIntensiteTheorique(g.fields.q, g.fields.u, estBatterieMono(eq));
     if (iTheo === null) return false;
-    const tolMin = Math.round(iTheo * 0.9 * 100) / 100, tolMax = Math.round(iTheo * 1.1 * 100) / 100;
+    const { tolMin, tolMax } = bornesGradin(eq, iTheo);
     return ["i1", "i2", "i3"].some((k) => toleranceState(g.fields[k], tolMin, tolMax) === "bad");
   });
 }
@@ -3886,7 +3906,7 @@ function buildOnduleurSchema({ normalMono = false, secoursMono = false, utilisat
         C("courant_filtre", "Courant filtre", onduleurMono ? champsMono("A", "Courant filtre") : champsTriphase("A", "Courant filtre", 1, "moyenne")),
       ]},
       { key: "mesures_batterie_ups", title: "Mesures batterie", items: [
-        C("tension_floating", "Tension de floating", [F("v", "Valeur", "V")]),
+        C("tension_floating", "Tension de floating", [F("v", "Valeur", "V"), PARAM("ecart_floating", "Écart admis par élément", "V", "0.03")]),
         C("tension_repos", "Tension de repos", [F("v", "Valeur", "V")]),
         C("tension_charge", "Tension de charge", [F("v", "Valeur", "V")]),
         C("tension_charge_forte", "Tension de charge forte", [F("v", "Valeur", "V")]),
@@ -4001,7 +4021,7 @@ function buildRedresseurSchema({ reseauMono = false, reseau2Mono = false, double
         C("ondulation_residuelle", "Taux d'ondulation résiduelle", [F("pct", "Valeur", "%")]),
       ]},
       { key: "mesures_batterie_ups", title: "Mesures batterie", items: [
-        C("tension_floating", "Tension de floating", [F("v", "Valeur", "V")]),
+        C("tension_floating", "Tension de floating", [F("v", "Valeur", "V"), PARAM("ecart_floating", "Écart admis par élément", "V", "0.03")]),
         C("tension_repos", "Tension de repos", [F("v", "Valeur", "V")]),
         C("tension_charge", "Tension de charge", [F("v", "Valeur", "V")]),
         C("tension_charge_forte", "Tension de charge forte", [F("v", "Valeur", "V")]),
@@ -4333,6 +4353,7 @@ function isolementFields(itemType, classeIsolation, avecRealise, transfoSec = fa
   return [
     ...(avecRealise ? [F("realise", "Mesure réalisée ?", null, ["OUI", "NON"])] : []),
     F("typeMesure", "Type de mesure", null, LISTE_TYPE_MESURE_ISOLEMENT), F("v", "Tension d'injection", "V", TENSION_ISOLEMENT),
+    PARAM("repere_mokv", "Repère d'isolement", "MΩ/kV", "1"),
     // Repère toujours visible, dès avant la saisie — valeurs approximatives par mesure (MT/masse =
     // 250 MΩ, BT/masse = 50 MΩ, MT/BT = 250 MΩ pour un transformateur sec enrobé).
     ...(valeurTypique ? [{
@@ -4364,15 +4385,16 @@ function isolementFields(itemType, classeIsolation, avecRealise, transfoSec = fa
     // clause IEC unique et universelle pour les transformateurs (NETA propose des tables plus
     // précises selon huile/sec et plage de tension) — repère indicatif, pas une obligation légale.
     {
-      key: "seuilIndicatif", label: "Seuil indicatif (repère non réglementaire — règle 1 MΩ/kV)", longText: true,
+      key: "seuilIndicatif", label: "Seuil indicatif (repère non réglementaire, en MΩ par kV d'essai)", longText: true,
       compute: (f) => {
         const vInjection = numOf(f.v);
         const mesureMO = versMegaohms(f.valeur, f.unite);
         if (vInjection === null || mesureMO === null) return "";
-        const seuilMO = vInjection / 1000; // 1 MΩ par kV de tension d'essai
+        const k = valParam(f, "repere_mokv", 1), kTxt = String(k).replace(".", ",");
+        const seuilMO = (vInjection / 1000) * k; // k MΩ par kV de tension d'essai (1 par défaut)
         const comparaisonTrihal = valeurTypique ? ` À titre de comparaison, valeur typique ${labelTypique} ≈ ${valeurTypique} MΩ — un écart net à la baisse peut simplement indiquer un appareil humide plutôt qu'un défaut.` : "";
-        if (mesureMO < seuilMO) return `⚠ ${mesureMO} MΩ mesurés, en dessous du repère indicatif de ${Math.round(seuilMO * 100) / 100} MΩ (règle 1 MΩ/kV pour ${vInjection} V d'essai) — isolement à surveiller. Repère indicatif, pas de seuil réglementaire unique${pourQui}.${comparaisonTrihal}`;
-        return `✓ ${mesureMO} MΩ mesurés, au-dessus du repère indicatif de ${Math.round(seuilMO * 100) / 100} MΩ (règle 1 MΩ/kV pour ${vInjection} V d'essai). Repère indicatif, pas de seuil réglementaire unique${pourQui}.${comparaisonTrihal}`;
+        if (mesureMO < seuilMO) return `⚠ ${mesureMO} MΩ mesurés, en dessous du repère indicatif de ${Math.round(seuilMO * 100) / 100} MΩ (règle ${kTxt} MΩ/kV pour ${vInjection} V d'essai) — isolement à surveiller. Repère indicatif, pas de seuil réglementaire unique${pourQui}.${comparaisonTrihal}`;
+        return `✓ ${mesureMO} MΩ mesurés, au-dessus du repère indicatif de ${Math.round(seuilMO * 100) / 100} MΩ (règle ${kTxt} MΩ/kV pour ${vInjection} V d'essai). Repère indicatif, pas de seuil réglementaire unique${pourQui}.${comparaisonTrihal}`;
       },
     },
     F("pi", "PI (10/1min)"),
@@ -4394,18 +4416,18 @@ function isolementFields(itemType, classeIsolation, avecRealise, transfoSec = fa
         return `✓ PI = ${pi} — au-dessus du minimum recommandé (${piMin}, ${classeAffichee}). IEEE 43-2013, Table 3.`;
       },
     },
-    F("dar", "DAR (60/10sec)"),
-    // DAR (rapport d'absorption diélectrique) — pratique courante associée à IEEE 43 : > 1,6 =
-    // isolement excellent, < 1,25 = insuffisant. Zone intermédiaire = à surveiller.
+    F("dar", "DAR (60/30 s)"),
+    // DAR (rapport d'absorption diélectrique) = IR60s / IR30s — barème du manuel Megger MIT515/525/1025 (p. 15) :
+    // < 1 mauvais, 1 – 1,4 acceptable, 1,4 – 1,6 excellent.
     {
-      key: "aideDAR", label: "Appréciation du DAR (pratique IEEE 43)", longText: true,
+      key: "aideDAR", label: "Appréciation du DAR (barème Megger)", longText: true,
       compute: (f) => {
         const dar = numOf(f.dar);
         if (dar === null) return "";
-        if (dar < 1) return `🔴 DAR = ${dar} — inférieur à 1, absorption diélectrique quasi nulle. Syndrome possible : contamination, humidité ou isolant dégradé.`;
-        if (dar < 1.25) return `⚠ DAR = ${dar} — en dessous de 1,25, isolement insuffisant selon le repère usuel (IEEE 43, norme écrite pour les machines tournantes). À surveiller.`;
-        if (dar < 1.6) return `⚠ DAR = ${dar} — entre 1,25 et 1,6, zone intermédiaire. À surveiller.`;
-        return `✓ DAR = ${dar} — supérieur ou égal à 1,6, isolement excellent selon le repère usuel (IEEE 43).`;
+        const d = String(dar).replace(".", ",");
+        if (dar < 1) return `🔴 DAR = ${d} — inférieur à 1 : mauvais (barème Megger). Contamination, humidité ou isolant dégradé possibles.`;
+        if (dar < 1.4) return `✓ DAR = ${d} — entre 1 et 1,4 : acceptable (barème Megger).`;
+        return `✓ DAR = ${d} — supérieur ou égal à 1,4 : excellent (barème Megger).`;
       },
     },
   ];
@@ -4557,6 +4579,7 @@ function buildInterrupteurFusibleHTASchema({ avecRelais = false } = {}) {
       ] : []),
       { key: "transformateurAssocie", label: "Transformateur associé (repère, pour le contrôle du calibre fusible)" },
       { key: "transfoManuel", label: "Transformateur saisi manuellement", options: ["Non", "Oui"] },
+      { key: "coefCalibreFusible", label: "Repère calibre fusible : In ≥ k × Ib (k = 1,4 par défaut, règle de bon sens)", numeric: true },
       { key: "transfoSnManuel", label: "Puissance du transformateur (kVA) — saisie manuelle", numeric: true },
       { key: "transfoU1Manuel", label: "Tension primaire du transformateur (kV) — saisie manuelle", numeric: true },
     ],
@@ -4850,8 +4873,9 @@ const SCHEMAS = {
       { key: "selfsBatterie", label: "Selfs anti-harmoniques", options: LISTE_SELFS_BATTERIE },
       { key: "protectionGradins", label: "Protection des gradins", options: LISTE_PROTECTION_GRADINS },
       { key: "qn", label: "Qn (kVAR)", numeric: true, options: optionsPuissanceModele("Batterie de compensation") }, { key: "triphase", label: "Régime", options: ["Triphasé", "Monophasé"] },
-      { key: "nombreGradins", label: "Nombre total de gradins", numeric: true }, { key: "anneeMiseEnService", label: "Année de mise en service", numeric: true },
+      { key: "nombreGradins", label: "Nombre total de gradins", numeric: true }, { key: "ecartGradinsAdmis", label: "Écart admis courant des gradins (%) — 10 par défaut", numeric: true }, { key: "anneeMiseEnService", label: "Année de mise en service", numeric: true },
       { key: "transformateurAssocie", label: "Transformateur associé (repère, pour le calcul de résonance)" },
+      { key: "secondaireRaccorde", label: "Secondaire raccordé (transformateur à deux secondaires)", options: LISTE_SECONDAIRE_RACCORDE },
       { key: "transformateursParallele", label: "Autres transformateurs en parallèle (même jeu de barres BT)", multi: true },
       { key: "transfoSnManuel", label: "Sn du transformateur (kVA) — si non suivi dans l'app", numeric: true },
       { key: "transfoUccManuel", label: "Ucc du transformateur (%) — si non suivi dans l'app", numeric: true },
@@ -5603,9 +5627,29 @@ function repairEquipementControles(eq) {
       controles.controles_disjoncteur = { ...controles.controles_disjoncteur, temps_mecanique: { ...tm, fields: { ...reste, temps: String(Math.round(somme * 1000) / 1000), tempsUnite: bobineUnite || "ms" } } };
     }
   }
+  // DAR : passage de R(60 s)/R(10 s) à R(60 s)/R(30 s) — recalcul quand les relevés à 30 s et 60 s existent, libellé du type de mesure.
+  Object.keys(controles).forEach((sk) => {
+    const sec = controles[sk];
+    if (!sec || typeof sec !== "object" || Array.isArray(sec)) return;
+    Object.keys(sec).forEach((ik) => {
+      const v = sec[ik];
+      if (!v || !v.fields || typeof v.fields !== "object") return;
+      const f = v.fields, rel = v.releves || {};
+      let nf = null;
+      if (f.typeMesure === ANCIEN_TYPE_DAR) nf = { ...(nf || f), typeMesure: LISTE_TYPE_MESURE_ISOLEMENT[2] };
+      if (f.darBase !== "60/30" && (f.dar !== undefined || f.typeMesure !== undefined)) {
+        const r30 = versMegaohms(rel.t30, rel.unite || f.unite), r60 = versMegaohms(rel.t60, rel.unite || f.unite);
+        nf = { ...(nf || f), darBase: "60/30", ...(r30 && r60 !== null ? { dar: String(arrondiN(r60 / r30, 2)) } : {}) };
+      }
+      if (nf) controles[sk] = { ...controles[sk], [ik]: { ...v, fields: nf } };
+    });
+  });
   schema.sections.forEach((sec) => {
     controles[sec.key] = { ...(controles[sec.key] || {}) };
     sec.items.forEach((item) => {
+      const existant = controles[sec.key][item.key];
+      const manquants = existant && existant.fields ? (item.fields || []).filter((f) => f.parametre && f.defaultValue !== undefined && existant.fields[f.key] === undefined) : [];
+      if (manquants.length) controles[sec.key][item.key] = { ...existant, fields: { ...existant.fields, ...Object.fromEntries(manquants.map((f) => [f.key, f.defaultValue])) } };
       if (!controles[sec.key][item.key]) {
         const fieldsDefault = {};
         (item.fields || []).forEach((f) => {
@@ -5927,6 +5971,29 @@ function prefillInterventionFromSite(site, eqOrList, numeroRI) {
   };
 }
 
+// Contrôle de mesure jugé conforme (ou sans état) sans aucune valeur mesurée : imprimé « Mesure non renseignée », pastille Non réalisé.
+// Les données de réglage de l'essai (courant d'essai, tension d'injection, unité, type de mesure, température, écart admis…) ne comptent pas.
+const RE_CHAMP_PARAMETRE_ESSAI = /^(realise|courant|courantEssai|courant_essai|courant_injecte|v|tension_injection|tensionInjection|unite|typeMesure|type_mesure|temperature|reference|referenceAuto|test_a|ecart_admis|seuil|present|conformite|dateVerification)$|Unite$/;
+// Contrôles concernés : mesures proprement dites (isolement, analyses d'huile, continuité, résistances, rapport, temps de manœuvre, moteur).
+const RE_CONTROLE_MESURE_PURE = /^(continuite_masses|resistance_|resistances_contacts|rapport_par_phase|temps_(ouverture|fermeture|mecanique)$|moteur_rearmement$|mises_terre$)/;
+function mesureNonRenseignee(item, value, secKey) {
+  if (!item || !value) return false;
+  if (value.etat !== "Conforme") return false;
+  if (String(value.action || "").trim()) return false;
+  const f = value.fields || {};
+  const analyse = secKey === "resultats" || secKey === "mesure_isolement";
+  if (!analyse && !RE_CONTROLE_MESURE_PURE.test(item.key)) return false;
+  if ((secKey === "resultats" || (item.fields || []).some((d) => d.key === "realise") || f.realise !== undefined) && f.realise !== "OUI") return false;
+  const mesures = (item.fields || []).filter((d) => !d.hidden && !d.compute && !d.longText && !d.parametre && !RE_CHAMP_PARAMETRE_ESSAI.test(d.key)
+    && (!d.options || secKey === "resultats") && (d.unit || /^(l\d|valeur|conclusion|pi|dar|i\d|u\d+|r\d|synchronisme|temps|courant)$/.test(d.key)));
+  if (!mesures.length) return false;
+  return mesures.every((d) => f[d.key] === undefined || f[d.key] === null || String(f[d.key]).trim() === "");
+}
+// Ligne du rapport pour un contrôle : sans mesure saisie, « Mesure non renseignée » et état Non réalisé.
+function ligneControleRapport(label, item, value, parts, secKey) {
+  if (mesureNonRenseignee(item, value, secKey)) return [label, [{ text: "Mesure non renseignée", etat: null }], value.action, "Non réalisé"];
+  return [label, parts, value.action, value.etat];
+}
 // Repère les champs importants manquants avant de générer un rapport Word — simple avertissement,
 // non bloquant : l'utilisateur choisit de continuer ou de compléter d'abord.
 function siteExportWarnings(site) {
@@ -5938,6 +6005,11 @@ function siteExportWarnings(site) {
   if (site.equipements.length === 0) w.push("Aucun équipement n'a été ajouté sur ce site");
   { const a = alerteProchaineMaintenance(site.rapport.date, site.rapport.prochaineMaintenance, site.equipements.filter((e) => (RANK_OF[e.etatFinal] ?? 0) >= 2).length); if (a) w.push(a); }
   site.equipements.forEach((eq) => {
+    if (eq.type !== "Batterie de compensation") return;
+    const arr = arriveeBTBatterie(eq, site.equipements);
+    if (arr && arr.localId && eq.localId && arr.localId !== eq.localId) w.push(`Batterie de compensation${eq.identification.repere ? " — " + eq.identification.repere : ""} : dans un autre local que son disjoncteur d'arrivée${arr.identification.repere ? " (" + arr.identification.repere + ")" : ""} — local à vérifier`);
+  });
+  site.equipements.forEach((eq) => {
     const nomEq = `${eq.type}${eq.identification.repere ? " — " + eq.identification.repere : ""}`;
     if (eq.etatFinal !== "Conforme") return; // déjà signalé comme non conforme, pas besoin d'alerte supplémentaire
     if (gradinsHorsTolerance(eq)) w.push(`${nomEq} : un courant de gradin est hors tolérance mais l'état final est toujours « Conforme »`);
@@ -5945,6 +6017,19 @@ function siteExportWarnings(site) {
     if (valeursHorsToleranceGenerique(eq)) w.push(`${nomEq} : une mesure dépasse la tolérance indiquée (résistance de contact, bobine, continuité...) mais l'état final est toujours « Conforme »`);
     if (tempsManoeuvreHorsTolerance(eq)) w.push(`${nomEq} : un temps de manœuvre s'écarte significativement de la référence constructeur mais l'état final est toujours « Conforme »`);
     if (rapportTransformationHorsTolerance(eq)) w.push(`${nomEq} : le rapport de transformation mesuré sort de la tolérance CEI 60076-1 mais l'état final est toujours « Conforme »`);
+  });
+  // Contrôles réalisés sans valeur mesurée, dates de vérification du matériel de sécurité après la date d'intervention.
+  site.equipements.forEach((eq) => {
+    const nomEq = `${eq.type}${eq.identification.repere ? " — " + eq.identification.repere : ""}`;
+    let sch = null; try { sch = schemaFiltreeParNiveau(getSchema(eq), eq.niveauMaintenance); } catch (e) { sch = null; }
+    const vides = [];
+    ((sch && sch.sections) || []).forEach((sec) => (sec.items || []).forEach((it) => { const v = (eq.controles[sec.key] || {})[it.key]; if (v && !it.optionnel && mesureNonRenseignee(it, v, sec.key)) vides.push(it.label); }));
+    if (vides.length) w.push(`${nomEq} : ${vides.length} contrôle${vides.length > 1 ? "s" : ""} sans valeur mesurée, imprimé${vides.length > 1 ? "s" : ""} « Mesure non renseignée » (${vides.slice(0, 4).join(", ")}${vides.length > 4 ? "…" : ""})`);
+    const ms = eq.controles && eq.controles.materiel_securite;
+    if (ms && /^\d{4}-\d{2}-\d{2}/.test(site.rapport.date || "")) {
+      const apres = Object.values(ms).filter((x) => x && x.fields && /^\d{4}-\d{2}-\d{2}/.test(x.fields.dateVerification || "") && x.fields.dateVerification.slice(0, 10) > site.rapport.date.slice(0, 10)).length;
+      if (apres) w.push(`${nomEq} : ${apres} date${apres > 1 ? "s" : ""} de dernière vérification du matériel de sécurité postérieure${apres > 1 ? "s" : ""} à la date d'intervention — à corriger`);
+    }
   });
   return w;
 }
@@ -8112,7 +8197,7 @@ function champsManquantsControle(item, value) {
   const alternatives = ALTERNATIVES_MESURE[item.key];
   if (alternatives && alternatives.some((alt) => alt.every((k) => !vide(k)))) return [];
   const nonExiges = [...(CHAMPS_NON_EXIGES[item.key] || []), ...(/thermo/i.test(item.key) ? ["charge"] : [])];
-  const mesurables = (item.fields || []).filter((d) => !d.hidden && !d.compute && !d.options && d.key !== "realise" && !nonExiges.includes(d.key));
+  const mesurables = (item.fields || []).filter((d) => !d.hidden && !d.compute && !d.options && !d.parametre && d.key !== "realise" && !nonExiges.includes(d.key));
   if (!controleRenseigne(item, value)) return mesurables.map((d) => d.key);
   // Série homogène sans phases (ex. rangs d'harmoniques 5/7/11/13 en %) : toutes les valeurs sont attendues.
   const unites = [...new Set(mesurables.map((d) => d.unit || ""))];
@@ -10092,8 +10177,7 @@ function GradinsPanel({ eq, update, idPrefix }) {
             const used = entries.filter((x) => x.id !== e.id).map((x) => x.label);
             const options = LISTE_NOM_GRADIN.filter((t) => !used.includes(t));
             const iTheo = gradinIntensiteTheorique(e.fields.q, e.fields.u, estBatterieMono(eq));
-            const tolMin = iTheo !== null ? Math.round(iTheo * 0.9 * 100) / 100 : null;
-            const tolMax = iTheo !== null ? Math.round(iTheo * 1.1 * 100) / 100 : null;
+            const { tolMin, tolMax } = bornesGradin(eq, iTheo);
             const iStatus = (v) => (iTheo === null ? null : toleranceState(v, tolMin, tolMax));
             const freqReseau = numOf(eq.controles.mesures_amont?.frequence_amont?.fields?.hz) || 50;
             const mono = estBatterieMono(eq);
@@ -10103,7 +10187,7 @@ function GradinsPanel({ eq, update, idPrefix }) {
             const pg = gradinPuissances(e, mono);
             const [q1, q2, q3] = [pg.phases[0], pg.phases[1] ?? null, pg.phases[2] ?? null];
             const qTotalMesure = pg.source === "mesure" || pg.source === "estime" ? pg.total : null;
-            const qStatus = qTotalMesure === null ? null : toleranceState(e.fields.q, Math.round(qTotalMesure * 0.9 * 100) / 100, Math.round(qTotalMesure * 1.1 * 100) / 100);
+            const qStatus = qTotalMesure === null ? null : toleranceState(e.fields.q, bornesGradin(eq, qTotalMesure).tolMin, bornesGradin(eq, qTotalMesure).tolMax);
             const freqAccordTheo = gradinFrequenceAccordTheorique(e.fields.q, e.fields.u, e.fields.selfMA);
             const hybride = /Hybride/i.test(String(eq.identification?.technologieCompensation || ""));
             const selectType = hybride ? (
@@ -10607,7 +10691,16 @@ function calcCapaciteFiltre(eq) {
 }
 // Base du taux de charge : sur un bilan de puissance c'est le disjoncteur rattaché, ailleurs (inverseur, onduleur) le calibre de l'appareil lui-même.
 function libelleBaseTauxCharge(eq) {
-  if (!numOf(eq.identification?.calibreDisjoncteur)) return "S mesuré ÷ puissance nominale";
+  if (!numOf(eq.identification?.calibreDisjoncteur)) {
+    // Même branche que calcTauxCharge : courant par phase ÷ courant nominal (Sn et tension mesurée) dès qu'ils sont disponibles.
+    const sec = (eq.controles && eq.controles.mesures_utilisation) || {};
+    const u = moyenneDepuisChamps(sec.tension_utilisation?.fields) ?? numOf(sec.tension_simple_utilisation?.fields?.l1);
+    const ic = sec.courant_utilisation?.fields || {};
+    const mono = eq.controles?.regimes_reseaux?.utilisation === "Monophasé";
+    if (u !== null && u > 0 && numOf(eq.identification?.puissanceKVA) && ["l1", "l2", "l3"].some((k) => numOf(ic[k]) !== null))
+      return mono ? "I mesuré ÷ I nominal (Sn ÷ U mesurée)" : "I mesuré par phase ÷ I nominal (Sn ÷ (U mesurée × √3))";
+    return "S mesuré ÷ puissance nominale";
+  }
   return eq.type === "Bilan de puissance" ? "I mesuré ÷ calibre du disjoncteur" : "I mesuré ÷ calibre de l'appareil";
 }
 function calcTauxCharge(eq) {
@@ -10966,7 +11059,8 @@ function analyseOnduleur(eq, allSites, rapportDate) {
   const vF = numOf(c.mesures_batterie_ups?.tension_floating?.fields?.v);
   if (plomb && th && th.nbElementsTotal > 0 && vF) {
     const Tc = T ?? 20, attendu = 2.27 - 0.003 * (Tc - 20), parElt = vF / th.nbElementsTotal;
-    const ok = Math.abs(parElt - attendu) <= 0.03;
+    const tolF = valParam(c.mesures_batterie_ups?.tension_floating?.fields, "ecart_floating", 0.03);
+    const ok = Math.abs(parElt - attendu) <= tolF + 1e-9;
     out.push({ section: "mesures_batterie_ups", niveau: ok ? 0 : 1, texte: `Floating : ${v2(parElt, 3)} V par élément — repère ≈ ${v2(attendu, 2)} V/élt à ${v2(Tc, 0)} °C (≈ ${v2(attendu * th.nbElementsTotal, 1)} V pour ${v2(th.nbElementsTotal, 0)} éléments, compensation ≈ −3 mV/°C/élt, à confirmer sur la notice)${ok ? "." : " : réglage du chargeur à vérifier."}` });
   }
   // 14. Ondulation alternative aux bornes de la batterie
@@ -11457,12 +11551,13 @@ function calcVerificationFusibleTransfo(eq, allEquipements, locaux) {
   const local = (locaux || []).find((l) => l.id === eq.localId);
   const norme = (local && local.normeFusible) || ""; // plus de norme par défaut : la règle des 45 A ne s'applique que si la norme du poste est renseignée
   const ibTropEleve = norme === "NF C13-100" && ib > 45;
-  const seuilMin = Math.round(1.4 * ib * 100) / 100;
+  const coef = numOf(eq.identification?.coefCalibreFusible) ?? 1.4;
+  const seuilMin = Math.round(coef * ib * 100) / 100;
   const sousCalibre = inFusible !== null && inFusible < seuilMin;
-  return { transfoRepere: tr.repere, manuel: tr.source === "manuel", sn, u, ib, inFusible, seuilMin, ibTropEleve, sousCalibre, norme };
+  return { transfoRepere: tr.repere, manuel: tr.source === "manuel", sn, u, ib, inFusible, seuilMin, coef, ibTropEleve, sousCalibre, norme };
 }
 function texteVerificationFusibleTransfo(v) {
-  let texte = `Analyse indicative — calibre des fusibles / ${libelleTransfo(v)}${v.norme ? ` (${v.norme})` : " (norme du poste non renseignée)"} : Ib (courant de base primaire, ${v.sn} kVA sous ${v.u} kV) = ${v.ib} A — repère usuel In ≥ 1,4 × Ib = ${v.seuilMin} A (règle de bon sens, les tableaux de choix du constructeur de la cellule et des fusibles font foi).`;
+  let texte = `Analyse indicative — calibre des fusibles / ${libelleTransfo(v)}${v.norme ? ` (${v.norme})` : " (norme du poste non renseignée)"} : Ib (courant de base primaire, ${v.sn} kVA sous ${v.u} kV) = ${v.ib} A — repère usuel In ≥ ${String(v.coef ?? 1.4).replace(".", ",")} × Ib = ${v.seuilMin} A (règle de bon sens, les tableaux de choix du constructeur de la cellule et des fusibles font foi).`;
   if (v.inFusible !== null) texte += ` Calibre installé : ${v.inFusible} A.`;
   if (v.ibTropEleve) texte += " ⚠ Point de vigilance : Ib > 45 A — en NF C13-100, la protection par fusibles d'un poste à un seul transformateur est généralement limitée à ce courant ; à vérifier au regard du type de poste.";
   if (v.sousCalibre) texte += ` ⚠ Point de vigilance : calibre installé inférieur au repère usuel (risque de fusion intempestive à l'enclenchement) — à vérifier d'après les tableaux de choix du constructeur de la cellule et des fusibles.`;
@@ -11906,7 +12001,8 @@ function analyseResonanceBatterie(eq, allEquipements) {
   const sommeQReleves = qsReleves.reduce((x, y) => x + y, 0);
   const gradinsPartiels = !!(qsReleves.length && qn && sommeQReleves < qn * 0.95);
   const nbGradinsDeclares = numOf(eq.identification?.nombreGradins);
-  if (!base.manque && filtrage !== "total" && !svgSeul) {
+  // h₀ = √(Scc/Q) vaut pour des condensateurs sans self (guide Schneider) : pas de calcul pour une batterie mixte.
+  if (!base.manque && filtrage === "non" && !svgSeul) {
     const qs = qsReleves;
     const liste = qs.length ? (gradinsPartiels ? [...qs, qn - sommeQReleves] : qs) : (qn ? [qn] : []);
     const configs = base.configurations && base.configurations.length ? base.configurations : [{ label: base.transfoLabel, scc: base.scc, normale: true }];
@@ -11950,7 +12046,7 @@ function analyseResonanceBatterie(eq, allEquipements) {
   }
   if (filtrage === "partiel") {
     const sans = accords.filter((a) => !a.frequence).map((a) => citer(a.nom));
-    constats.push({ rang: 1, categorie: "resonance", sujet: "gradins sans self", phrase: `La batterie mélange des gradins équipés de selfs anti-harmoniques et des gradins sans self (${listeFr(sans)}) : les gradins sans self peuvent entrer en résonance avec le réseau et surcharger.` });
+    constats.push({ rang: 1, categorie: "resonance", sujet: "gradins sans self", phrase: `La batterie mélange des gradins équipés de selfs anti-harmoniques et des gradins sans self (${listeFr(sans)}) : les gradins sans self peuvent entrer en résonance avec le réseau et surcharger. Pour une batterie mixte, le rang de résonance ne peut pas être estimé par la formule h₀ = √(Scc/Q), qui vaut pour des condensateurs sans self : une étude harmonique est recommandée (guide Schneider Electric de la compensation).` });
   }
   const pire = etapes.filter((e) => e.niveau >= 1).sort((a, b) => b.niveau - a.niveau || a.ecartPct - b.ecartPct)[0];
   if (pire) {
@@ -11981,7 +12077,8 @@ function analyseResonanceBatterie(eq, allEquipements) {
   const niveau = Math.max(0, ...constats.map((c) => c.rang));
   // Phrase de conclusion
   let conclusion;
-  if (constats.length) conclusion = niveau >= 2 ? "Risque de résonance ou surcharge harmonique avéré : action corrective à prévoir rapidement." : "Risque de résonance à surveiller ou à confirmer par une mesure des harmoniques.";
+  if (filtrage === "partiel" && niveau < 2) conclusion = "Batterie mixte (gradins avec et sans self) : rang de résonance non estimable par le calcul — étude harmonique recommandée.";
+  else if (constats.length) conclusion = niveau >= 2 ? "Risque de résonance ou surcharge harmonique avéré : action corrective à prévoir rapidement." : "Risque de résonance à surveiller ou à confirmer par une mesure des harmoniques.";
   else if (filtrage === "total") conclusion = `Batterie équipée de selfs anti-harmoniques accordées sous le rang 5${accords[0]?.rang ? ` (rang d'accord h = ${String(accords[0].rang).replace(".", ",")}, p ≈ ${String(accords[0].p).replace(".", ",")} %)` : ""} : aucun risque de résonance sur les rangs harmoniques 5, 7, 11 et 13.`;
   else if (etapes.length) conclusion = (multiConfigs ? "Quels que soient le nombre de gradins enclenchés et les transformateurs en service, le rang" : "Quel que soit le nombre de gradins enclenchés, le rang") + " de résonance reste à l'écart des rangs harmoniques 5, 7, 11 et 13, ou aucune amplification n'a été mesurée : pas de risque de résonance identifié.";
   else conclusion = base.manque ? `Calcul du rang de résonance indisponible — ${base.manque}.` : "Données insuffisantes pour conclure.";
@@ -11994,7 +12091,8 @@ function analyseResonanceBatterie(eq, allEquipements) {
   if (svgSeul) conclusion = "Compensation par générateur statique (SVG à IGBT) : pas de condensateurs commutés, donc pas de risque de résonance avec le transformateur.";
   const noteSVG = qSVGRes && !svgSeul ? `Le SVG (${String(qSVGRes).replace(".", ",")} kVAR) ne participe pas à la résonance : le calcul porte sur les seuls gradins à condensateurs${qnBrut !== null ? ` (${String(Math.round(qn * 10) / 10).replace(".", ",")} kVAR)` : ""}.` : null;
   const noteIdentiques = mesuresIdentiques ? "Relevés harmoniques batterie hors service et en service strictement identiques : l'amplification à l'enclenchement n'est pas évaluable — refaire la mesure batterie hors service puis en service." : null;
-  return { base, filtrage, accords, etapes, harmoniques, aMesures, thdu, thdi, surcharges, constats, niveau, conclusion, freqReseau, multiConfigs, noteParallele, notePartielle, noteIdentiques, mesuresIdentiques, noteSVG };
+  const noteScc = etapes.length && !multiConfigs ? "Scc calculée sur le seul transformateur (Sn × 100 / Ucc), impédance du réseau amont négligée." : null;
+  return { base, filtrage, accords, etapes, harmoniques, aMesures, thdu, thdi, surcharges, constats, niveau, conclusion, freqReseau, multiConfigs, noteParallele, notePartielle, noteIdentiques, mesuresIdentiques, noteSVG, noteScc };
 }
 function ResonanceHarmoniqueCalculee({ eq, allEquipements }) {
   const a = analyseResonanceBatterie(eq, allEquipements);
@@ -12008,6 +12106,7 @@ function ResonanceHarmoniqueCalculee({ eq, allEquipements }) {
     <div style={{ border: `1.5px solid ${c.bord}`, background: "#fff", borderRadius: 10, padding: "12px 14px", margin: "10px 0", fontSize: 12, color: "#3E4A5C", lineHeight: 1.5 }}>
       <div style={{ fontWeight: 700, color: "#0A5DA8", marginBottom: 6 }}>Analyse du risque de résonance (reprise dans le rapport Word)</div>
       {!a.base.manque && <div>Scc ≈ {a.base.scc} kVA ({a.base.multi ? `${a.base.transfoLabel} — ${a.base.detail}` : `${a.base.transfoLabel} : Sn = ${a.base.snAffiche} kVA, Ucc = ${a.base.uccAffiche} %`}) · Qn = {eq.identification?.qn || "—"} kVAR · Selfs anti-harmoniques : {a.filtrage === "total" ? "oui (tous les gradins)" : a.filtrage === "partiel" ? "sur une partie des gradins" : "non"}</div>}
+      {a.noteScc && <div style={{ fontSize: 11.5, color: "#8B96A3" }}>{a.noteScc}</div>}
       {a.filtrage !== "non" && (
         <table style={{ width: "100%", borderCollapse: "collapse", marginTop: 8 }}>
           <thead><tr><th style={th}>Gradin</th><th style={th}>Fréquence d'accord</th><th style={th}>Rang d'accord h</th><th style={th}>p ≈</th><th style={th}>Verdict</th></tr></thead>
@@ -14723,6 +14822,7 @@ function angleEssaiDirectionnel(eq, s) {
 }
 // ----- Diagramme de Fresnel d'un seuil directionnel : référence, angle caractéristique, zone, essai, contre-essai, bornes mesurées -----
 const TOLERANCE_ANGLE_DIRECTIONNEL = 5; // repère usuel de précision angulaire (°), à confirmer sur la notice du relais
+const tolAngleDir = (s) => valParam(s && s.essai && s.essai.fields, "tolAngle", TOLERANCE_ANGLE_DIRECTIONNEL);
 function zoneDirectionnelle(eq, s) {
   const a = angleEssaiDirectionnel(eq, s);
   if (!a) return null;
@@ -14737,8 +14837,9 @@ function evalFresnel(eq, s) {
   const f = (s.essai && s.essai.fields) || {};
   const mb = numOf(f.angleBas), mh = numOf(f.angleHaut);
   const ecart = (m, r) => Math.abs(normAngle(m - r));
-  const okB = mb === null ? null : ecart(mb, z.borneBasse) <= TOLERANCE_ANGLE_DIRECTIONNEL;
-  const okH = mh === null ? null : ecart(mh, z.borneHaute) <= TOLERANCE_ANGLE_DIRECTIONNEL;
+  const tA = tolAngleDir(s);
+  const okB = mb === null ? null : ecart(mb, z.borneBasse) <= tA;
+  const okH = mh === null ? null : ecart(mh, z.borneHaute) <= tA;
   const contre = f.contreEssai || "";
   const morceaux = [];
   if (mb !== null || mh !== null) morceaux.push(`bornes mesurées ${mb !== null ? fmtAngle(mb) : "—"} / ${mh !== null ? fmtAngle(mh) : "—"} pour ${fmtAngle(z.borneBasse)} / ${fmtAngle(z.borneHaute)} réglées (±${TOLERANCE_ANGLE_DIRECTIONNEL}°) — ${okB === false || okH === false ? "écart hors repère" : "conforme"}`);
@@ -14796,7 +14897,7 @@ function genererFresnelSeuil(eq, s) {
     leg("#E2E6EB", "Non-déclenchement", "zone");
     leg("#0A5DA8", "I d'essai (centre de zone)");
     leg("#C0392B", "Contre-essai (+180°)", "tirets");
-    if (ev.mb !== null || ev.mh !== null) leg("#0F8A5F", `Bornes mesurées (±${TOLERANCE_ANGLE_DIRECTIONNEL}°)`, "point");
+    if (ev.mb !== null || ev.mh !== null) leg("#0F8A5F", `Bornes mesurées (±${String(tolAngleDir(s)).replace(".", ",")}°)`, "point");
     ly += 6;
     const info = [`Sens réglé : ${s.fields.sens || "non renseigné"}`, `Réglage : ${s.fields.reglage || "—"} ${uniteReglageSeuil(s) || ""}`.trim(), ...(numOf(s.fields.angle) !== null ? [`Angle caractéristique : ${fmtAngle(numOf(s.fields.angle))}`] : []), ...(z.zoneParDefaut ? ["Zone non renseignée : ±90° par défaut"] : [])];
     ctx.font = `10px ${SCHEMA_POLICE}`; ctx.fillStyle = "#5B6B7D"; info.forEach((t) => { ctx.fillText(t, lx, ly); ly += 15; });
@@ -15767,7 +15868,7 @@ function AssistantEssaiSeuil({ eq, seuils, s, onFermer, onEnregistrer }) {
     if (cei && p0.M) fields.multipleInjection = String(p0.M);
     if (v0 && v0.valeur !== null && v0.unite === u) fields.courant_injecte = String(v0.valeur);
     onEnregistrer({
-      essai: { ...s.essai, fields, etat: etatFinal, action, assistant: { date: todayISO(), prep, fin, seuil, points, mode } },
+      essai: { ...s.essai, fields, etat: etatFinal, etatManuel: !!etatChoisi, etatAuto: !etatChoisi && !!etatPropose, action, assistant: { date: todayISO(), prep, fin, seuil, points, mode } },
       config: { ...(eq.controles.config_essais_relais || {}), mesureSur, tempsOuverture: tOuv, prise, bornes },
     });
   }
@@ -15980,7 +16081,7 @@ const MONTAGES_ISOLEMENT_TRANSFO = {
   hta_bt2: { nom: "HTA – BT2", teste: "HTA", c: { HTA: "−", BT: "terre", BT2: "+", Masse: "G" } },
   bt_bt2: { nom: "BT1 – BT2", teste: "BT", c: { HTA: "terre", BT: "−", BT2: "+", Masse: "G" } },
 };
-// DAR = R(60 s) ÷ R(10 s), PI = R(10 min) ÷ R(1 min).
+// DAR = R(60 s) ÷ R(30 s) (Megger), PI = R(10 min) ÷ R(1 min).
 const RELEVES_ISOLEMENT = [["t10", 10, "10 s"], ["t30", 30, "30 s"], ["t60", 60, "1 min"], ["t600", 600, "10 min"]];
 const estTransfoSec = (eq) => /sec/i.test((eq.identification && eq.identification.typeIsolation) || "");
 const deuxSecondairesTransfo = (eq) => (eq.identification && eq.identification.deuxEnroulementsSecondaires) === "Oui";
@@ -16019,15 +16120,16 @@ const fmtMO = (x) => (x === null || x === undefined ? "—" : x >= 1000 ? `${frN
 function itemsIsolementTransfo(eq) {
   return ["hta_terre", "bt_terre", "hta_bt", ...(deuxSecondairesTransfo(eq) ? ["bt2_terre", "hta_bt2", "bt_bt2"] : [])];
 }
-// Appréciation d'une mesure : seuil 1 MΩ/kV, PI (IEEE 43 : 2,0 ou 1,5 en classe A), DAR (1,25 / 1,6).
+// Appréciation d'une mesure : seuil 1 MΩ/kV, PI (IEEE 43 : 2,0 ou 1,5 en classe A), DAR (barème Megger : < 1 mauvais).
 function appreciationIsolement(f, classeIsolation) {
   const r = versMegaohms(f.valeur, f.unite), v = numOf(f.v), pi = numOf(f.pi), dar = numOf(f.dar);
   const piMin = classeIsolation === "A" ? 1.5 : 2.0;
   const notes = [];
   let rang = r === null ? -1 : 0;
-  if (r !== null && v !== null && r < v / 1000) { rang = 2; notes.push(`sous le repère 1 MΩ/kV (${frN(v / 1000, 2)} MΩ)`); }
+  const k = valParam(f, "repere_mokv", 1);
+  if (r !== null && v !== null && r < (v / 1000) * k) { rang = 2; notes.push(`sous le repère ${frN(k, 2)} MΩ/kV (${frN((v / 1000) * k, 2)} MΩ)`); }
   if (pi !== null && pi < piMin) { rang = Math.max(rang, 1); notes.push(`PI ${frN(pi, 2)} < ${frN(piMin, 1)}`); }
-  if (dar !== null && dar < 1.25) { rang = Math.max(rang, 1); notes.push(`DAR ${frN(dar, 2)} < 1,25`); }
+  if (dar !== null && dar < 1) { rang = Math.max(rang, 1); notes.push(`DAR ${frN(dar, 2)} < 1`); }
   return { rang, etat: rang === 2 ? "Défaillant" : rang === 1 ? "Dégradé" : rang === 0 ? "Conforme" : "", notes };
 }
 // Alertes à l'écran (jamais imprimées) : cohérence des mesures et écart avec la visite précédente (valeurs ramenées à 40 °C).
@@ -16044,7 +16146,7 @@ function alertesIsolementTransfo(eq, precedent) {
     const uBT = numOf(teste === "BT2" ? id.tensionSecondaire2 : id.tensionSecondaire);
     if (teste !== "HTA" && v !== null && v > 1000 && (uBT === null || uBT < 1000)) out.push(`${nom} : ${v} V appliqués sur un enroulement BT — 500 V (ou 1 000 V) suffisent.`);
     const pi = numOf(f.pi), dar = numOf(f.dar);
-    if (pi !== null && dar !== null && ((pi >= 2 && dar < 1.25) || (pi < 1.5 && dar >= 1.6))) out.push(`${nom} : PI (${frN(pi, 2)}) et DAR (${frN(dar, 2)}) contradictoires — vérifier les relevés.`);
+    if (pi !== null && dar !== null && ((pi >= 2 && dar < 1) || (pi < 1.5 && dar >= 1.4))) out.push(`${nom} : PI (${frN(pi, 2)}) et DAR (${frN(dar, 2)}) contradictoires — vérifier les relevés.`);
     if (estTransfoSec(eq) && ISOLEMENT_TYPIQUE_TRIHAL[k] && r(k) < ISOLEMENT_TYPIQUE_TRIHAL[k] / 10) out.push(`${nom} : ${fmtMO(r(k))}, très loin de la valeur typique (≈ ${ISOLEMENT_TYPIQUE_TRIHAL[k]} MΩ) — humidité, condensation ou défaut à confirmer.`);
   });
   if (r("hta_bt") !== null && r("hta_terre") !== null && r("hta_bt") < 0.2 * r("hta_terre")) out.push(`HTA – BT (${fmtMO(r("hta_bt"))}) très inférieure à HTA – Terre (${fmtMO(r("hta_terre"))}) — vérifier le montage (garde G sur la cuve) et l'état de l'isolation entre enroulements.`);
@@ -16409,7 +16511,7 @@ function texteResonanceTransfoBatterie(eq, allEquipements) {
   const qMin = qs.length ? Math.min(...qs) : null;
   const h = (q) => Math.sqrt(scc / q);
   let valeurs = `Ici : Scc ≈ ${fr(scc / 1000, 1)} MVA`;
-  if (qMax) valeurs += qMin && qMin < qMax ? ` ; sans selfs, h ≈ ${fr(h(qMin))} avec le premier gradin et h ≈ ${fr(h(qMax))} batterie complète (Q = ${fr(qMax, 0)} kvar)` : ` ; sans selfs, h ≈ ${fr(h(qMax))} batterie complète (Q = ${fr(qMax, 0)} kvar)`;
+  if (qMax && a.filtrage !== "partiel") valeurs += qMin && qMin < qMax ? ` ; sans selfs, h ≈ ${fr(h(qMin))} avec le premier gradin et h ≈ ${fr(h(qMax))} batterie complète (Q = ${fr(qMax, 0)} kvar)` : ` ; sans selfs, h ≈ ${fr(h(qMax))} batterie complète (Q = ${fr(qMax, 0)} kvar)`;
   valeurs += ".";
   let niveau = 0;
   const freqs = (a.accords || []).map((x) => x.frequence).filter(Boolean);
@@ -16418,7 +16520,7 @@ function texteResonanceTransfoBatterie(eq, allEquipements) {
     valeurs += ` Les selfs anti-harmoniques (accord ${fr(f, 0)} Hz, rang ${fr(r)}) placent la résonance ${r < 4.5 ? "sous le rang 5 : pas d'amplification des harmoniques." : "trop près du rang 5 : accord à vérifier."}`;
     niveau = r < 4.5 ? 0 : 1;
   } else if (a.filtrage === "partiel") {
-    valeurs += " Une partie seulement des gradins a des selfs : les gradins sans self gardent le risque de résonance.";
+    valeurs += " Une partie seulement des gradins a des selfs : les gradins sans self gardent le risque de résonance, et le rang de résonance d'une batterie mixte ne s'estime pas par h ≈ √(Scc ÷ Q) (formule valable pour des condensateurs sans self) — étude harmonique recommandée.";
     niveau = 1;
   } else {
     const rangs = [5, 7, 11, 13];
@@ -17436,7 +17538,7 @@ function AssistantIsolementTransfo({ eq, onFermer, onEnregistrer }) {
   const [mesures, setMesures] = useState(() => Object.fromEntries(cles.map((k) => {
     const f = (vals[k] && vals[k].fields) || {}, rel = (vals[k] && vals[k].releves) || {};
     // Valeur déjà saisie sans relevés : reprise telle quelle (jamais effacée par l'assistant).
-    return [k, { faire: f.realise === "OUI" || !!f.valeur, v: f.v || tensionEssaiProposee(eq, k), type: f.typeMesure || LISTE_TYPE_MESURE_ISOLEMENT[1], unite: rel.unite || f.unite || "MΩ", t10: rel.t10 || "", t30: rel.t30 || "", t60: rel.t60 || "", t600: rel.t600 || "", valeurSaisie: f.valeur || "", piSaisi: f.pi || "", darSaisi: f.dar || "", etat: "" }];
+    return [k, { faire: f.realise === "OUI" || !!f.valeur, v: f.v || tensionEssaiProposee(eq, k), type: (f.typeMesure === ANCIEN_TYPE_DAR ? LISTE_TYPE_MESURE_ISOLEMENT[2] : f.typeMesure) || LISTE_TYPE_MESURE_ISOLEMENT[1], unite: rel.unite || f.unite || "MΩ", t10: rel.t10 || "", t30: rel.t30 || "", t60: rel.t60 || "", t600: rel.t600 || "", valeurSaisie: f.valeur || "", piSaisi: f.pi || "", darSaisi: f.dar || "", etat: "" }];
   })));
   const [courante, setCourante] = useState(cles[0]);
   const [chrono, setChrono] = useState(null); // { debut, cle }
@@ -17461,8 +17563,8 @@ function AssistantIsolementTransfo({ eq, onFermer, onEnregistrer }) {
   const calc = (x) => {
     const r = (c) => versMegaohms(x[c], x.unite);
     const pi = r("t600") !== null && r("t60") ? arrondiN(r("t600") / r("t60"), 2) : null;
-    // DAR = R(60 s) ÷ R(10 s), comme dans l'app ; à défaut de relevés, valeur affichée par le MIT520.
-    const dar = r("t60") !== null && r("t10") ? arrondiN(r("t60") / r("t10"), 2) : null;
+    // DAR = R(60 s) ÷ R(30 s) (définition Megger) ; à défaut de relevés, valeur affichée par le MIT520.
+    const dar = r("t60") !== null && r("t30") ? arrondiN(r("t60") / r("t30"), 2) : null;
     const releve = /^PI/.test(x.type) ? (x.t600 || x.t60) : x.t60 || x.t30 || x.t10;
     const finale = releve || x.valeurSaisie || "";
     return { pi: pi !== null ? pi : numOf(x.piSaisi), dar: dar !== null ? dar : numOf(x.darSaisi), finale };
@@ -17478,7 +17580,7 @@ function AssistantIsolementTransfo({ eq, onFermer, onEnregistrer }) {
   });
   const fieldsPour = (k) => {
     const x = mesures[k], c = calc(x);
-    return { realise: "OUI", typeMesure: x.type, v: x.v, valeur: c.finale || "", unite: x.unite, ...(temperature ? { temperature } : {}), ...(c.pi !== null ? { pi: String(c.pi) } : {}), ...(c.dar !== null ? { dar: String(c.dar) } : {}) };
+    return { realise: "OUI", typeMesure: x.type, v: x.v, valeur: c.finale || "", unite: x.unite, ...(temperature ? { temperature } : {}), ...(c.pi !== null ? { pi: String(c.pi) } : {}), ...(c.dar !== null ? { dar: String(c.dar) } : {}), darBase: "60/30" };
   };
   function enregistrer() {
     const patch = {};
@@ -17570,12 +17672,12 @@ function AssistantIsolementTransfo({ eq, onFermer, onEnregistrer }) {
                   {RELEVES_ISOLEMENT.filter(([c]) => estPI || c !== "t600").map(([c, t, l]) => (
                     <MiniInput key={c} label={l} unit={m.unite} value={m[c]} onChange={(v) => setM(courante, { [c]: v })} validState={chrono && prochain && prochain[0] === c ? "warn" : null} />
                   ))}
-                  {!estStd && <MiniInput label="DAR affiché (si pas de relevé à 10 s)" value={m.darSaisi} onChange={(v) => setM(courante, { darSaisi: v })} />}
+                  {!estStd && <MiniInput label="DAR affiché (si pas de relevé à 30 s)" value={m.darSaisi} onChange={(v) => setM(courante, { darSaisi: v })} />}
                 </div>
                 {(() => {
                   const c = calc(m), f = { valeur: c.finale, unite: m.unite, v: m.v, pi: c.pi, dar: c.dar, temperature };
                   const ap = appreciationIsolement(f, classe), r40 = irA40(f);
-                  if (!c.finale) return <div style={{ fontSize: 11.5, color: "#8B96A3", marginTop: 8 }}>{estStd ? "Mesure standard : relever la valeur à 1 min." : "PI = R(10 min) ÷ R(1 min) et DAR = R(1 min) ÷ R(10 s), calculés dès que les relevés sont saisis (sinon, reporter le DAR affiché par le MIT520)."}</div>;
+                  if (!c.finale) return <div style={{ fontSize: 11.5, color: "#8B96A3", marginTop: 8 }}>{estStd ? "Mesure standard : relever la valeur à 1 min." : "PI = R(10 min) ÷ R(1 min) et DAR = R(1 min) ÷ R(30 s), calculés dès que les relevés sont saisis (sinon, reporter le DAR affiché par le MIT520)."}</div>;
                   return (
                     <div style={{ fontSize: 12.5, color: "#3E4A5C", lineHeight: 1.6, marginTop: 8 }}>
                       IR {fmtMO(versMegaohms(c.finale, m.unite))}{r40 !== null ? ` · ramené à 40 °C : ${fmtMO(r40)}` : ""}{c.dar !== null ? ` · DAR ${frN(c.dar, 2)}` : ""}{c.pi !== null ? ` · PI ${frN(c.pi, 2)}` : ""}
@@ -17691,7 +17793,8 @@ async function genererPlanIsolementTransfo(eq, precedent) {
     const fond = n % 2 === 1 ? { type: DOCX.ShadingType.CLEAR, fill: DOCX_ZEBRE } : undefined;
     const v = tensionEssaiProposee(eq, k), fa = (anc[k] && anc[k].fields) || {};
     const a40 = irA40(fa), aBrut = versMegaohms(fa.valeur, fa.unite);
-    const reperes = [`≥ ${frN(numOf(v) / 1000, 2)} MΩ (1 MΩ/kV)`, ...(estTransfoSec(eq) && ISOLEMENT_TYPIQUE_TRIHAL[k] ? [`typique ≈ ${ISOLEMENT_TYPIQUE_TRIHAL[k]} MΩ`] : []), ...(a40 !== null ? [`${moisAnneeVisite(precedent.date)} : ${fmtMO(a40)} à 40 °C`] : aBrut !== null ? [`${moisAnneeVisite(precedent.date)} : ${fmtMO(aBrut)} (brut)`] : []), "PI ≥ 2 · DAR ≥ 1,25"];
+    const kIso = valParam(((eq.controles && eq.controles.mesure_isolement && eq.controles.mesure_isolement[k]) || {}).fields, "repere_mokv", 1);
+    const reperes = [`≥ ${frN((numOf(v) / 1000) * kIso, 2)} MΩ (${frN(kIso, 2)} MΩ/kV)`, ...(estTransfoSec(eq) && ISOLEMENT_TYPIQUE_TRIHAL[k] ? [`typique ≈ ${ISOLEMENT_TYPIQUE_TRIHAL[k]} MΩ`] : []), ...(a40 !== null ? [`${moisAnneeVisite(precedent.date)} : ${fmtMO(a40)} à 40 °C`] : aBrut !== null ? [`${moisAnneeVisite(precedent.date)} : ${fmtMO(aBrut)} (brut)`] : []), "PI ≥ 2 · DAR ≥ 1,25"];
     rows.push(new DOCX.TableRow({ cantSplit: true, children: [cel(0, MONTAGES_ISOLEMENT_TRANSFO[k].nom, fond, { gras: true }), cel(1, texteMontageIsolement(k, eq), fond), cel(2, `${v} V`, fond, { gras: true }), cel(3, reperes, fond), cel(4, ["10 s : ______", "30 s : ______", "1 min : ______", "10 min : ______"], fond, { couleur: "6B7785" })] }));
   });
   children.push(docxTable({ width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, columnWidths: L, rows }));
@@ -17731,9 +17834,9 @@ function DisjoncteurRelaisPanel({ eq, update, custom, onAddCustom, onChangeCusto
   const seuils = eq.controles.parametrage_relais_seuils;
   const circuit = eq.controles.controles_relais.circuit_mesures_commande;
   const setEssaiField = (seuilId, k, v) =>
-    update({ ...eq, controles: { ...eq.controles, parametrage_relais_seuils: seuils.map((s) => (s.id === seuilId ? { ...s, essai: { ...s.essai, fields: { ...s.essai.fields, [k]: v } } } : s)) } });
+    update(appliquerEtatsAutoRelais({ ...eq, controles: { ...eq.controles, parametrage_relais_seuils: seuils.map((s) => (s.id === seuilId ? { ...s, essai: { ...s.essai, fields: { ...s.essai.fields, [k]: v } } } : s)) } }));
   const setEssai = (seuilId, patch) =>
-    update({ ...eq, controles: { ...eq.controles, parametrage_relais_seuils: seuils.map((s) => (s.id === seuilId ? { ...s, essai: { ...s.essai, ...patch } } : s)) } });
+    update(appliquerEtatsAutoRelais({ ...eq, controles: { ...eq.controles, parametrage_relais_seuils: seuils.map((s) => (s.id === seuilId ? { ...s, essai: { ...s.essai, ...patch } } : s)) } }));
   const setCircuit = (patch) => update({ ...eq, controles: { ...eq.controles, controles_relais: { ...eq.controles.controles_relais, circuit_mesures_commande: { ...circuit, ...patch } } } });
   const renseignes = seuils.filter((s) => s.label);
   const [assistantId, setAssistantId] = useState(null);
@@ -17826,7 +17929,8 @@ function DisjoncteurRelaisPanel({ eq, update, custom, onAddCustom, onChangeCusto
                   <MiniSelect label={`Contre-essai (${fmtAngle(zoneDir.oppose)})`} options={["", "Non déclenché", "Déclenché"]} value={s.essai.fields.contreEssai || ""} onChange={(v) => setEssaiField(s.id, "contreEssai", v)} width={130} />
                   <MiniInput label="Borne basse mesurée (°)" value={s.essai.fields.angleBas} onChange={(v) => setEssaiField(s.id, "angleBas", v)} validState={evF && evF.okB !== null ? (evF.okB ? "ok" : "warn") : null} />
                   <MiniInput label="Borne haute mesurée (°)" value={s.essai.fields.angleHaut} onChange={(v) => setEssaiField(s.id, "angleHaut", v)} validState={evF && evF.okH !== null ? (evF.okH ? "ok" : "warn") : null} />
-                  <span style={{ fontSize: 11, color: "#8B96A3" }}>réglées : {fmtAngle(zoneDir.borneBasse)} / {fmtAngle(zoneDir.borneHaute)} (±{TOLERANCE_ANGLE_DIRECTIONNEL}°) — facultatif</span>
+                  <MiniInput label="Tolérance angle (°)" value={s.essai.fields.tolAngle} placeholder={String(TOLERANCE_ANGLE_DIRECTIONNEL)} onChange={(v) => setEssaiField(s.id, "tolAngle", v)} />
+                  <span style={{ fontSize: 11, color: "#8B96A3" }}>réglées : {fmtAngle(zoneDir.borneBasse)} / {fmtAngle(zoneDir.borneHaute)} (±{String(tolAngleDir(s)).replace(".", ",")}°) — facultatif</span>
                   {evF && evF.phrase && <div style={{ flexBasis: "100%", fontSize: 11.5, color: evF.nonConforme ? "#B5730A" : "#0F8A5F" }}>{evF.nonConforme ? "⚠ " : "✓ "}{evF.phrase}</div>}
                 </div>
               )}
@@ -18036,8 +18140,10 @@ function DisjoncteurRelaisPanel({ eq, update, custom, onAddCustom, onChangeCusto
                     );
                   })()}
                   {tol && <span title={`Base : ${tol.base}`} style={{ display: "inline-flex" }}><MiniComputed label="Tolérance attendue" unit={tol.unite} value={`${tol.min} – ${tol.max}`} /></span>}
+                  {(() => { const ev = evalEssaiRelais(eq, s); return ev && ev.masque ? <span style={{ flexBasis: "100%", fontSize: 11.5, color: "#B5730A" }}>⚠ Temps relevé conforme au {ev.masque.nom} ({ev.masque.tol.min} – {ev.masque.tol.max} {ev.masque.tol.unite}) : seuil masqué, {ev.masque.nom} non inhibé pendant l'essai — refaire l'essai en inhibant le {ev.masque.nom}.</span> : null; })()}
                   <AutoTextArea className="champ-action" placeholder="Action" value={s.essai.action} onChange={(v) => setEssai(s.id, { action: v })} style={{ width: actionInputWidth(s.essai.action), padding: "5px 7px", fontSize: 12 }} />
-                  <EtatRapide value={s.essai.etat} onChange={(__v) => setEssai(s.id, { etat: __v })} />
+                  {s.essai.etatAuto && <span title="État déterminé d'après les temps mesurés et la tolérance attendue ; modifiable à la main" style={{ fontSize: 10, fontWeight: 700, color: "#0A5DA8", background: "rgba(10,93,168,0.08)", padding: "2px 6px", borderRadius: 5 }}>auto</span>}
+                  <EtatRapide value={s.essai.etat} onChange={(__v) => setEssai(s.id, { etat: __v, etatManuel: true, etatAuto: false })} />
                 </div>
               </div>
             </div>
@@ -18304,6 +18410,7 @@ function BRKReglagePanel({ eq, update, custom, onAddCustom, onChangeCustom, onRe
             {uniteSTR && valiseSTR_Inst !== null && String(tests.test_instantane.fields.valise_str || "").trim() !== "" && Math.abs(n(tests.test_instantane.fields.valise_str) - valiseSTR_Inst) > 1 && <span style={{ fontSize: 11, color: "#8B96A3" }}>calculé {valiseSTR_Inst} mA</span>}
             <MiniComputed label="Valise IS" unit="A" value={valiseIS_Inst} />
             {evIn && evIn.source === "constructeur" && <MiniComputed label="Max constructeur" unit="ms" value={Math.round(evIn.max * 1000)} />}
+            {(!evIn || evIn.source !== "constructeur") && <MiniInput label="Temps max admis" unit="ms" value={tINf.temps_max_admis} placeholder="50" onChange={(v) => setT("test_instantane", "temps_max_admis", v)} />}
             <MiniInput label="Déclenchement" unit="ms" value={tests.test_instantane.fields.declenchement} onChange={(v) => setT("test_instantane", "declenchement", v)} />
             {iiOff && <RemisOff k="test_instantane" />}
             <EtatRapide value={tests.test_instantane.etat} onChange={(__v) => setTEtat("test_instantane", __v)} />
@@ -18348,17 +18455,28 @@ function detailAnomalieItem(item, v) {
     // "valeur" (moyenne/relevé global) ne le soit lui-même. Même tolérance calculée pour les deux,
     // cohérent avec la coloration déjà appliquée à l'écran sur ces mêmes champs.
     const champsAVerifier = [tolMinField.unitFrom, ...(tolMinField.phaseKeys || ["l1", "l2", "l3"])].filter((k, i, arr) => k && arr.indexOf(k) === i);
+    // Unité affichée (ex. Ω pour une résistance enregistrée en mΩ) : le constat reprend celle du tableau.
+    const defMesure = (item.fields || []).find((f) => f.key === tolMinField.unitFrom) || {};
+    const uBase = tolMinField.unit || "", uAff = fields[tolMinField.unitFrom + "Unite"] || defMesure.uniteAffichage || uBase;
+    const conv0 = (x) => (x === null || x === undefined || x === "" || !uBase || uAff === uBase || !unitFamilyFor(uBase) ? x : arrondiN(numOf(depuisUniteBase(x, uBase, uAff)), 4));
+    const conv = (x) => { const r = conv0(x); return r === null || r === undefined || r === "" ? r : String(r).replace(".", ","); };
+    // Critère d'écart entre phases : le constat donne l'écart mesuré et l'écart admis (une plage n'a pas de sens si l'écart dépasse le double admis).
+    const ecartDef = (item.fields || []).find((f) => f.key === "ecart_phases" && f.compute);
+    const nAvant = mesures.length;
+    const ecartTxt = ecartDef ? (() => { const ec = ecartDef.compute(fields); const adm = numOf(fields.ecart_admis) ?? numOf((item.fields || []).find((f) => f.key === "ecart_admis")?.placeholder); return ec === "" ? "" : `écart entre phases ${String(ec).replace(".", ",")} % pour ${String(adm).replace(".", ",")} % admis`; })() : "";
     champsAVerifier.forEach((key) => {
       const mesure = fields[key];
       if (mesure !== undefined && mesure !== "" && toleranceState(mesure, min, max) === "bad") {
         const nomChamp = key === tolMinField.unitFrom
           ? ((item.fields || []).find((f) => f.key === key)?.label || "valeur")
           : key.toUpperCase();
-        parts.push(`${nomChamp} mesurée ${mesure}${tolMinField.unit ? " " + tolMinField.unit : ""}, attendu ${min !== null ? min + "–" : "≤ "}${max}`);
-        mesures.push({ nom: nomChamp, mesure, unite: tolMinField.unit || "", attendu: attenduTxt(min, max) });
+        parts.push(`${nomChamp} mesurée ${conv(mesure)}${uAff ? " " + uAff : ""}, ${ecartTxt || `attendu ${min !== null ? conv(min) + "–" : "≤ "}${conv(max)}`}`);
+        mesures.push({ nom: nomChamp, mesure: conv(mesure), unite: uAff, attendu: ecartTxt || attenduTxt(conv(min), conv(max)) });
         horsTolerance = true;
       }
     });
+    // Écart entre phases : rappelé une seule fois, après la dernière phase citée.
+    if (ecartTxt) mesures.slice(nAvant, -1).forEach((m) => { m.attendu = ""; });
   } else if (fields.tolerance !== undefined || fields.tol_max !== undefined) {
     // Motif "tolérance saisie manuellement" (résistance de contact, bobine, continuité des
     // masses...) — la tolérance est un champ que le technicien remplit lui-même, pas une valeur
@@ -18462,7 +18580,7 @@ const obsTechnicien = (action) => {
 };
 function fmtMesure(m) {
   const numerique = m.attendu && /^[≤≥]?\s*-?[\d.,]+(–-?[\d.,]+)?$/.test(m.attendu);
-  const attendu = m.attendu ? ` (attendu ${m.attendu}${numerique && m.unite ? " " + m.unite : ""})` : "";
+  const attendu = /^écart/.test(m.attendu || "") ? ` (${m.attendu})` : m.attendu ? ` (attendu ${m.attendu}${numerique && m.unite ? " " + m.unite : ""})` : "";
   return `${m.nom} ${String(m.mesure).replace(".", ",")}${m.unite ? " " + m.unite : ""}${attendu}`;
 }
 // ----- Remarques destinées au client : courtes, sans marque ni référence de pièce -----
@@ -18554,7 +18672,8 @@ function analyserAnomaliesEquipement(eq, contexte) {
     if (isRelais && sec.key === "controles_relais") {
       (eq.controles.parametrage_relais_seuils || []).filter((s) => s.label).forEach((s) => {
         if (s.essai.etat && RANK_OF[s.essai.etat] > 0) {
-          ajouter(phraseConstatItem({ label: `Essai de déclenchement ${s.label}`, etat: s.essai.etat, mesures: [], avertissements: [], action: s.essai.action }), RANK_OF[s.essai.etat], actionCorrective(s.essai.action) ? "corrige" : "protection", s.label);
+          const evR = evalEssaiRelais(eq, s);
+          ajouter(phraseConstatItem({ label: `Essai de déclenchement ${s.label}`, etat: s.essai.etat, mesures: (evR && evR.hors) || [], avertissements: [], action: s.essai.action }), RANK_OF[s.essai.etat], actionCorrective(s.essai.action) ? "corrige" : "protection", s.label);
         }
       });
       const circuit = eq.controles.controles_relais.circuit_mesures_commande;
@@ -18663,7 +18782,7 @@ function analyserAnomaliesEquipement(eq, contexte) {
   (eq.controles.gradins_dynamique || []).filter((g) => g.label).forEach((g) => {
     const iTheo = gradinIntensiteTheorique(g.fields.q, g.fields.u, estBatterieMono(eq));
     if (iTheo === null) return;
-    const tolMin = Math.round(iTheo * 0.9 * 100) / 100, tolMax = Math.round(iTheo * 1.1 * 100) / 100;
+    const { tolMin, tolMax } = bornesGradin(eq, iTheo);
     const hors = [["I1", "i1"], ["I2", "i2"], ["I3", "i3"]].filter(([, key]) => toleranceState(g.fields[key], tolMin, tolMax) === "bad");
     if (hors.length) ajouter(`${g.label} : courant hors tolérance — ${hors.map(([nom, key]) => `${nom} ${String(g.fields[key]).replace(".", ",")} A`).join(", ")} (attendu ${String(tolMin).replace(".", ",")} à ${String(tolMax).replace(".", ",")} A).`, 1, "gradin", g.label);
   });
@@ -18722,7 +18841,7 @@ function analyserAnomaliesEquipement(eq, contexte) {
       if (evIn.source === "constructeur") {
         ajouter(`Lors de l'essai instantané, le temps de coupure mesuré (${decl} ms) dépasse le temps maximal de coupure de ${Math.round(evIn.max * 1000)} ms indiqué par le constructeur (${DECLENCHEURS_SCHNEIDER[evIn.declencheur].court}).${suiteEtat("test_instantane")}`, rangEssai("test_instantane"), "disjoncteur", "essai instantané");
       } else {
-        ajouter(`Lors de l'essai instantané, le temps de coupure mesuré (${decl} ms) dépasse le repère usuel de 50 ms (donnée constructeur, et non une exigence normative de la CEI 60947-2).${suiteEtat("test_instantane")}`, rangEssai("test_instantane"), "disjoncteur", "essai instantané");
+        ajouter(`Lors de l'essai instantané, le temps de coupure mesuré (${decl} ms) dépasse le repère ${Math.round(evIn.max * 1000) === 50 ? "usuel de 50 ms" : `retenu de ${Math.round(evIn.max * 1000)} ms`} (donnée constructeur, et non une exigence normative de la CEI 60947-2).${suiteEtat("test_instantane")}`, rangEssai("test_instantane"), "disjoncteur", "essai instantané");
       }
     }
   }
@@ -18787,7 +18906,7 @@ function analyserAnomaliesEquipement(eq, contexte) {
     if (vf && vf.sousCalibre) {
       // Le constat « Fusibles … : dégradé. » sans autre détail vient de ce calibre : il est retiré au profit de l'explication.
       for (let k = constats.length - 1; k >= 0; k--) if (/^Fusibles (installés|de rechange) : (dégradé|défaillant)\.$/.test(constats[k].phrase)) constats.splice(k, 1);
-      constats.push({ phrase: `Point de vigilance (analyse indicative) : le calibre des fusibles installés (${vf.inFusible} A) est inférieur au repère usuel pour le ${libelleTransfo(vf)} (In ≥ 1,4 × Ib = ${vf.seuilMin} A, Ib = ${vf.ib} A pour ${vf.sn} kVA sous ${vf.u} kV), avec un risque de fusion intempestive à l'enclenchement.`, rang: 1, categorie: "fusible_calibre", sujet: "calibre des fusibles", seuilMin: vf.seuilMin });
+      constats.push({ phrase: `Point de vigilance (analyse indicative) : le calibre des fusibles installés (${vf.inFusible} A) est inférieur au repère usuel pour le ${libelleTransfo(vf)} (In ≥ ${String(vf.coef ?? 1.4).replace(".", ",")} × Ib = ${vf.seuilMin} A, Ib = ${vf.ib} A pour ${vf.sn} kVA sous ${vf.u} kV), avec un risque de fusion intempestive à l'enclenchement.`, rang: 1, categorie: "fusible_calibre", sujet: "calibre des fusibles", seuilMin: vf.seuilMin });
     }
     if (vf && vf.ibTropEleve) {
       constats.push({ phrase: `Point de vigilance (analyse indicative) : le courant de base primaire du ${libelleTransfo(vf)} (Ib = ${vf.ib} A) dépasse 45 A ; en NF C13-100, la protection par fusibles d'un poste à un seul transformateur est généralement limitée à ce courant.`, rang: 1, categorie: "fusible_ib", sujet: "protection par fusibles" });
@@ -18810,6 +18929,8 @@ function analyserAnomaliesEquipement(eq, contexte) {
     const sch = (() => { try { return getSchema(eq); } catch (e) { return null; } })();
     const secS = sch && (sch.sections || []).find((x) => x.key === "materiel_securite");
     const nonConf = ((secS && secS.items) || []).filter((it) => { const f = (eq.controles.materiel_securite[it.key] || {}).fields || {}; return f.present === "OUI" && f.conformite === "Non conforme"; }).map((it) => it.label);
+    const absents = ((secS && secS.items) || []).filter((it) => ((eq.controles.materiel_securite[it.key] || {}).fields || {}).present === "NON").map((it) => it.label);
+    if (absents.length) ajouter(`Matériel de sécurité absent : ${absents.join(", ")}.`, 1, "securite_absent", "matériel de sécurité");
     if (nonConf.length) ajouter(`Matériel de sécurité présent mais non conforme : ${nonConf.join(", ")} — à remplacer ou à faire vérifier avant toute intervention (NF C18-510).`, 1, "securite_non_conforme", "matériel de sécurité");
   }
   // Fusibles de rechange aux caractéristiques différentes des fusibles installés (In ou Un) : le modèle peut différer, seules les caractéristiques comptent.
@@ -18854,7 +18975,7 @@ const RECO_PAR_CATEGORIE = {
   serrure_demontee: (s) => `Remonter la serrure : ${s} — interverrouillage inopérant`,
   batterie_decharge_ponctuel: () => "Refaire l'essai de décharge et contrôler le serrage des connexions batterie : creux de tension ponctuel sous le seuil de fin de décharge.",
   batterie_decharge: () => "Contrôler la batterie sous décharge (mesure bloc par bloc, résistance interne, serrage des connexions) et prévoir son remplacement : la tension passe sous le seuil de fin de décharge pendant l'essai.",
-  fusible_calibre: () => "Faire vérifier le calibre des fusibles HTA d'après les tableaux de choix du constructeur de la cellule et des fusibles (repère usuel In ≥ 1,4 × Ib non respecté).",
+  fusible_calibre: () => "Faire vérifier le calibre des fusibles HTA d'après les tableaux de choix du constructeur de la cellule et des fusibles (repère usuel de calibre In ≥ k × Ib non respecté, voir le constat).",
   fusible_ib: () => "Faire vérifier le mode de protection du transformateur au regard de la norme applicable au poste (Ib > 45 A).",
   fusible: (s) => `Remplacer les fusibles concernés par jeu complet de trois (${s}).`,
   serrage: (s) => `Resserrer les connexions au couple préconisé (${s}).`,
@@ -18891,6 +19012,7 @@ const RECO_PAR_CATEGORIE = {
   huile_aspect: () => "Contrôler la teneur en eau et filtrer l'huile ; réaliser une analyse complémentaire.",
   mise_terre: (s) => `Reprendre la liaison de mise à la terre (${s}).`,
   protection: (s) => `Contrôler le réglage et le déclenchement des protections (${s}).`,
+  securite_absent: () => "Compléter le matériel de sécurité du local selon l'analyse de risque de l'exploitant (NF C18-510).",
   disjoncteur: (s) => `Contrôler et corriger les réglages de déclenchement du disjoncteur (${s}).`,
   batterie: (s, g) => g && g.mode === "ensemble"
     ? `Remplacer l'ensemble des batteries${g.finDeVie ? " (durée de vie atteinte" + (g.nbBlocs ? `, ${g.nbBlocs} bloc${g.nbBlocs > 1 ? "s" : ""} défectueux)` : ")") : g.nbBlocs ? ` (${g.nbBlocs} bloc${g.nbBlocs > 1 ? "s" : ""} défectueux)` : ""}.`
@@ -19373,13 +19495,14 @@ const EquipementCard = React.memo(function EquipementCard({ eq, update, remove, 
   useEffect(() => { eqRef.current = eq; }, [eq]);
   const gradinsEnDefaut = gradinsHorsTolerance(eq);
   const rapportEnDefaut = rapportTransformationHorsTolerance(eq);
+  const materielAbsent = !!(eq.controles && eq.controles.materiel_securite && Object.values(eq.controles.materiel_securite).some((x) => x && x.fields && x.fields.present === "NON"));
   const pireControle = pireRangControles(eq);
   // etatFinalAuto mémorise l'état d'avant une remontée automatique : si les contrôles redeviennent
   // conformes (ex. valeur corrigée en fin de saisie), l'état final y revient. Un choix manuel efface ce repère.
   useEffect(() => {
     const t = setTimeout(() => {
       const cur = eqRef.current;
-      const rangCible = Math.max(pireControle, (gradinsEnDefaut || rapportEnDefaut) ? 1 : -1);
+      const rangCible = Math.max(pireControle, (gradinsEnDefaut || rapportEnDefaut || materielAbsent) ? 1 : -1);
       const cible = rangCible >= 2 ? "Défaillant" : rangCible >= 1 ? "Dégradé" : null;
       const rang = (x) => RANK_OF[x] ?? 0;
       if (cible && rang(cible) > rang(cur.etatFinal)) {
@@ -19393,7 +19516,7 @@ const EquipementCard = React.memo(function EquipementCard({ eq, update, remove, 
     }, 800);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gradinsEnDefaut, rapportEnDefaut, pireControle, eq.etatFinal]);
+  }, [gradinsEnDefaut, rapportEnDefaut, materielAbsent, pireControle, eq.etatFinal]);
 
   // Fusion options statiques + bibliothèque apprise, calculée une seule fois par changement réel
   // (pas à chaque frappe) — évite de refaire un Set + un tableau pour chaque champ à chaque
@@ -20381,7 +20504,7 @@ const EquipementCard = React.memo(function EquipementCard({ eq, update, remove, 
                         <b>Mode opératoire (CEI 60076-3 / IEEE 43)</b> — la tension d'injection est la même du début à la fin d'un essai ; le « type de mesure » indique seulement jusqu'où l'essai est poussé :<br />
                         • <b>Standard</b> : lecture instantanée.<br />
                         • <b>PI</b> (Indice de Polarisation) : rapport R(10 min) / R(1 min).<br />
-                        • <b>DAR</b> (Absorption Diélectrique) : rapport R(60 s) / R(10 s).<br />
+                        • <b>DAR</b> (Absorption Diélectrique) : rapport R(60 s) / R(30 s).<br />
                         Pour chaque mesure entre deux enroulements, l'enroulement non testé doit être court-circuité (shunté) et relié à la terre — c'est déjà précisé dans le libellé de chaque ligne ci-dessous.
                       </div>
                     }
@@ -20540,7 +20663,7 @@ const EquipementCard = React.memo(function EquipementCard({ eq, update, remove, 
                       <b>Mode opératoire (CEI 60076-3 / IEEE 43)</b> — la tension d'injection est la même du début à la fin d'un essai ; le « type de mesure » indique seulement jusqu'où l'essai est poussé :<br />
                       • <b>Standard</b> : lecture instantanée.<br />
                       • <b>PI</b> (Indice de Polarisation) : rapport R(10 min) / R(1 min).<br />
-                      • <b>DAR</b> (Absorption Diélectrique) : rapport R(60 s) / R(10 s).<br />
+                      • <b>DAR</b> (Absorption Diélectrique) : rapport R(60 s) / R(30 s).<br />
                       Pour chaque mesure entre deux enroulements, l'enroulement non testé doit être court-circuité (shunté) et relié à la terre — c'est déjà précisé dans le libellé de chaque ligne ci-dessous.
                     </div>
                   ) : estSecuriteEPI ? (
@@ -20627,18 +20750,22 @@ function printFieldParts(item, value) {
     if (f.key === "realise") return; // sa présence même dans le rapport indique déjà que c'est réalisé
     if (f.visibleSi && !f.visibleSi(fields)) return; // champ conditionnel masqué (ex. conformité d'un matériel absent)
     if (f.key === "tolPct" && numOf(fields.rd) === null && numOf(fields.rn) === null) return; // écart admis seul (bobine non mesurée) : sans intérêt
+    if (f.horsRapport) return; // bornes calculées internes (ex. écart entre phases : le rapport donne l'écart mesuré et l'écart admis)
     if (f.key === "aide") return; // aide technicien (couple de serrage indicatif) : utile en saisie, pas dans le rapport — seule la valeur de couple renseignée par le technicien doit y figurer
     const unitKey = f.unitFrom ? f.unitFrom + "Unite" : f.key + "Unite";
     const unit = f.unit ? fields[unitKey] || f.unit : "";
     // Valeur enregistrée dans l'unité de base du champ → affichée dans l'unité choisie.
-    const brut = f.compute ? f.compute(fields) : fields[f.key];
+    if (f.parametre && !(item.fields || []).some((d) => !d.parametre && !d.compute && d.unit && numOf(fields[d.key]) !== null)) return; // tolérance seule, sans mesure : sans intérêt
+    const brut = f.compute ? f.compute(fields) : f.parametre && String(fields[f.key] ?? "").trim() === "" ? f.defaultValue : fields[f.key];
     const v = f.unit && unit !== f.unit && unitFamilyFor(unit) === unitFamilyFor(f.unit) ? depuisUniteBase(brut, f.unit, unit) : brut;
     if (v !== "" && v !== null && v !== undefined) {
       // Pour un champ texte calculé (longText), l'état se déduit du marqueur ✓/⚠/🔴 en tête du
       // texte plutôt que de champTolStatus (qui ne s'applique pas à ce type de champ).
       const etat = f.longText
         ? (String(v).startsWith("🔴") ? "bad" : String(v).startsWith("✓") ? "ok" : String(v).startsWith("⚠") ? "warning" : null)
-        : f.key === "conformite" && v === "Non conforme" ? "warning" : champTolStatus(item, fields, f.key, value.etat);
+        : f.key === "conformite" && v === "Non conforme" ? "warning"
+        : f.key === "ecart_phases" ? (numOf(v) > (numOf(fields.ecart_admis) ?? numOf((item.fields || []).find((d) => d.key === "ecart_admis")?.placeholder) ?? Infinity) ? "bad" : "ok")
+        : champTolStatus(item, fields, f.key, value.etat);
       parts.push({ text: `${f.label} : ${v}${unit ? " " + unit : ""}`, etat });
     }
   });
@@ -24752,12 +24879,19 @@ function lignesPlanActions(donnees) {
   const lignes = [];
   (donnees.blocs || []).forEach((b, ordre) => {
     const rangEq = b.eq ? (RANK_OF[b.eq.etatFinal] ?? 0) : 0;
-    b.preconisations.forEach((t, k) => {
+    // Niveau de chaque ligne d'après sa propre préconisation (« — Prioritaire », « Surveiller… », sinon à planifier),
+    // et non d'après l'état de l'équipement. Équipement défaillant sans aucune préconisation prioritaire (état choisi
+    // à la main) : ses préconisations autres que « surveiller » passent en prioritaire.
+    const infos = b.preconisations.map((t) => {
       const m = String(t).match(/^(.*?)\s*—\s*Prioritaire\.?$/i);
       const aSurveiller = /^surveiller\b|à surveiller|(lors de |à )la prochaine (visite|maintenance|intervention)/i.test(m ? m[1] : t);
-      const niveau = (m || rangEq >= 2) ? 3 : (rangEq === 1 && !aSurveiller) ? 2 : 1;
+      return { t, m, aSurveiller, niveau: m ? 3 : aSurveiller ? 1 : 2 };
+    });
+    const aucunPrioritaire = !infos.some((x) => x.niveau === 3);
+    infos.forEach((x, k) => {
+      const niveau = rangEq >= 2 && aucunPrioritaire && !x.aSurveiller ? 3 : x.niveau;
       const delai = (b.eq && b.eq.delaiConseille) || PRIORITES_PLAN[niveau].delai;
-      lignes.push({ niveau, delai, action: finPhrase(m ? m[1] : t), bloc: b, ordre, k });
+      lignes.push({ niveau, delai, action: finPhrase(x.m ? x.m[1] : x.t), bloc: b, ordre, k });
     });
   });
   return lignes.sort((a, b) => (b.niveau - a.niveau) || (a.ordre - b.ordre) || (a.k - b.k));
@@ -24959,6 +25093,7 @@ function docxAnalyseResonance(a, eq) {
     }
     out.push(docxSpacer(80));
     if (a.noteParallele) { out.push(docxNormeNote(a.noteParallele)); out.push(docxSpacer(80)); }
+    if (a.noteScc) { out.push(docxNormeNote(a.noteScc)); out.push(docxSpacer(80)); }
     if (a.notePartielle) { out.push(docxNormeNote("⚠ " + a.notePartielle)); out.push(docxSpacer(80)); }
   }
   if (a.noteSVG) { out.push(docxNormeNote(a.noteSVG)); out.push(docxSpacer(80)); }
@@ -25192,7 +25327,10 @@ function docxControlRow(label, detail, action, etat, isAlternate, garderAvecSuit
 function docxTableauSeuilsRelais(seuils) {
   const liste = (seuils || []).filter((s) => s && String(s.label || "").trim()); // un seuil sans fonction choisie n'est pas imprimé (signalé avant la génération)
   if (!liste.length) return null;
-  const L = [3150, 520, 900, 1550, 1250, 830, 1400];
+  // Colonne « Gr. » seulement si au moins un seuil a un groupe de réglage renseigné (sinon colonne de « — »).
+  const avecGr = liste.some((s) => String((s.fields || {}).groupe || "").trim());
+  const L0 = [3150, 520, 900, 1550, 1250, 830, 1400];
+  const L = avecGr ? L0 : [L0[0] + L0[1], 0, ...L0.slice(2)];
   const marges = { top: 70, bottom: 70, left: 90, right: 80 };
   const entete = (t, i) => new DOCX.TableCell({
     width: { size: L[i], type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_ENTETE }, verticalAlign: DOCX.VerticalAlign.CENTER,
@@ -25214,17 +25352,17 @@ function docxTableauSeuilsRelais(seuils) {
         new DOCX.Paragraph({ keepNext: i < liste.length - 1 && liste.length <= 12, children: [new DOCX.TextRun({ text: s.label || "(seuil sans nom)", size: 16, bold: true, color: DOCX_DARK })] }),
         ...(autres.length ? [new DOCX.Paragraph({ spacing: { before: 30 }, children: [new DOCX.TextRun({ text: autres.join("  ·  "), size: 14, color: "6B7785" })] })] : []),
       ], fond),
-      cellule(1, [valeur(f.groupe)], fond),
+      ...(avecGr ? [cellule(1, [valeur(f.groupe)], fond)] : []),
       cellule(2, [valeur(actif, { gras: true, couleur: /actif/i.test(actif) ? DOCX_GREEN : DOCX_DARK })], fond),
-      cellule(3, [valeur([f.courbe, f.type].filter(Boolean).join(" · "))], fond),
+      cellule(3, [valeur([f.courbe, f.type].filter(Boolean).join(" · ") || (!estSeuilCEI(s) && String(f.temporisation ?? "").trim() !== "" ? "Temps constant" : ""))], fond),
       cellule(4, [valeur(f.reglage !== "" && f.reglage !== undefined && f.reglage !== null ? `${f.reglage} ${uReglage}` : "", { gras: true, couleur: DOCX_BLUE })], fond),
       cellule(5, [valeur(String(f.tms ?? "").trim() !== "" ? f.tms : estSeuilCEI(s) && tmsEffectif(s) ? texteTmsSeuil(s, true) : "")], fond),
       cellule(6, [valeur(f.temporisation !== "" && f.temporisation !== undefined && f.temporisation !== null ? `${f.temporisation} ${f.temporisation_unite || ""}`.trim() : "", { gras: true })], fond),
     ] });
   });
   return docxTable({
-    width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, columnWidths: L,
-    rows: [new DOCX.TableRow({ tableHeader: true, cantSplit: true, children: ["Fonction de protection", "Gr.", "État", "Courbe / type", "Réglage", "TMS", "Tempo."].map(entete) }), ...lignes],
+    width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, columnWidths: L.filter((w, k) => avecGr || k !== 1),
+    rows: [new DOCX.TableRow({ tableHeader: true, cantSplit: true, children: ["Fonction de protection", "Gr.", "État", "Courbe / type", "Réglage", "TMS", "Tempo."].map(entete).filter((c, i) => avecGr || i !== 1) }), ...lignes],
   });
 }
 // Contrôle « dense » (beaucoup de valeurs, ex. fusibles : fabricant, modèle, Un, In, référence, âge, mesures, tolérances) :
@@ -26333,7 +26471,73 @@ function etatsAutoEssaisDisjoncteur(eq) {
 }
 // Applique ces états aux essais (fonction pure). Un état choisi à la main par le technicien (etatManuel) n'est jamais écrasé ;
 // un état « Dégradé » / « Défaillant » antérieur à la fonction (ni automatique ni manuel marqué) est lui aussi conservé.
+// Seuil masqué par un seuil plus rapide : tolérance du seuil qui déclenche réellement au courant injecté pour l'essai.
+function toleranceSeuilMasquant(eq, s, masques) {
+  const m = (masques || seuilsMasquesRelais(eq)).find((x) => x.b.s === s || (s.id && x.b.s.id === s.id));
+  if (!m) return null;
+  const I = (numOf(s.essai && s.essai.fields && s.essai.fields.multipleInjection) ?? 2) * m.b.R;
+  const t0 = toleranceEssaiSeuil(eq, m.a.s, m.a.cei ? I / m.a.R : null);
+  if (!t0) return null;
+  // Bornes exprimées dans l'unité de saisie des temps du seuil essayé (s pour une courbe, unité de la temporisation sinon).
+  const unite = estSeuilCEI(s) ? "s" : (s.fields.temporisation_unite || "ms");
+  const k = t0.unite === unite ? 1 : t0.unite === "ms" && unite === "s" ? 0.001 : t0.unite === "s" && unite === "ms" ? 1000 : null;
+  if (k === null) return null;
+  const tol = { ...t0, min: arrondiN(t0.min * k, 4), max: arrondiN(t0.max * k, 4), unite };
+  return { tol, nom: m.a.s.label.split(" — ")[0] };
+}
+// État d'un essai relais d'après les mesures : Défaillant (pas de déclenchement, déclenchement à tort, zone directionnelle hors tolérance),
+// Dégradé (temps hors plage, déclenchement sous le seuil), Conforme (temps dans la plage), Non réalisé (seuil masqué non inhibé :
+// le temps relevé est celui du seuil plus rapide). null : rien d'exploitable (l'état reste celui du technicien).
+function evalEssaiRelais(eq, s, masques) {
+  if (!s || !s.label || !s.essai || ansiFamily(s.label) === "DEC") return null;
+  const f = s.essai.fields || {}, asst = s.essai.assistant || {}, seuil = asst.seuil || {};
+  const fr = zoneDirectionnelle(eq, s) ? evalFresnel(eq, s) : null;
+  if (seuil.declenche === "Pas de déclenchement" || seuil.sensOppose === "Déclenchement" || (fr && fr.nonConforme)) return { etat: "Défaillant", hors: [], masque: null };
+  const points = [{ principal: true, vals: [f.l1, f.l2, f.l3] }, ...(Array.isArray(asst.points) ? asst.points.slice(1).map((p) => ({ M: p.M, vals: [p.l1, p.l2, p.l3] })) : [])];
+  const mq = toleranceSeuilMasquant(eq, s, masques);
+  let ok = false, masque = null;
+  const hors = [];
+  points.forEach((p) => {
+    const vals = p.vals.map(numOf).filter((v) => v !== null);
+    if (!vals.length) return;
+    const t = p.principal ? toleranceEssaiSeuil(eq, s) : toleranceEssaiSeuil(eq, s, estSeuilCEI(s) ? p.M : null);
+    if (!t) return;
+    if (!vals.some((v) => toleranceState(v, t.min, t.max) === "bad")) { ok = true; return; }
+    if (p.principal && mq && vals.every((v) => toleranceState(v, mq.tol.min, mq.tol.max) !== "bad")) { masque = mq; return; }
+    p.vals.forEach((v, i) => { if (numOf(v) !== null && toleranceState(v, t.min, t.max) === "bad") hors.push({ nom: (p.principal ? "" : libelleMultiple(s, p.M) + " ") + "L" + (i + 1), mesure: String(v), unite: t.unite, attendu: `${t.min}–${t.max}` }); });
+  });
+  if (hors.length || seuil.nonDeclenche === "Déclenchement") return { etat: "Dégradé", hors, masque };
+  if (masque && !ok) return { etat: "Non réalisé", hors, masque };
+  if (ok || seuil.declenche === "Déclenchement" || (fr && (fr.okB || fr.okH || fr.contre))) return { etat: "Conforme", hors, masque };
+  return null;
+}
+// L'état des essais relais suit les mesures, sauf s'il a été choisi à la main (etatManuel) ; un état posé par le technicien
+// autre que Conforme / Non réalisé n'est jamais remplacé.
+function appliquerEtatsAutoRelais(eq) {
+  const seuils = eq && eq.controles && eq.controles.parametrage_relais_seuils;
+  if (!Array.isArray(seuils) || !seuils.length) return eq;
+  let masques = [];
+  try { masques = seuilsMasquesRelais(eq); } catch (e) { masques = []; }
+  let change = false;
+  const suivants = seuils.map((x) => {
+    if (!x || !x.essai || x.essai.etatManuel) return x;
+    const e = x.essai;
+    let ev = null;
+    try { ev = evalEssaiRelais(eq, x, masques); } catch (err) { ev = null; }
+    const cible = ev ? ev.etat : null;
+    if (cible === null) {
+      if (e.etatAuto) { change = true; return { ...x, essai: { ...e, etat: "Conforme", etatAuto: false } }; }
+      return x;
+    }
+    const ecrasable = e.etatAuto || !e.etat || e.etat === "Conforme" || e.etat === "Non réalisé";
+    if (!ecrasable || (e.etat === cible && e.etatAuto)) return x;
+    change = true;
+    return { ...x, essai: { ...e, etat: cible, etatAuto: true } };
+  });
+  return change ? { ...eq, controles: { ...eq.controles, parametrage_relais_seuils: suivants } } : eq;
+}
 function appliquerEtatsAutoDisjoncteur(eq) {
+  eq = appliquerEtatsAutoRelais(eq);
   if (!eq || eq.type !== "Disjoncteur BT" || !eq.controles || !eq.controles.tests_disjoncteur) return eq;
   const auto = etatsAutoEssaisDisjoncteur(eq);
   const tests = eq.controles.tests_disjoncteur;
@@ -26361,7 +26565,7 @@ function evaluationEssaiInstantane(eq) {
   if (!ts || !ts.test_instantane) return null;
   const d = declencheurSchneider(eq);
   const doc = d && d.instantane ? d.instantane : null;
-  const max = doc ? doc.max : LIMITE_INSTANTANE_S, non = doc ? doc.non : 0;
+  const max = doc ? doc.max : valParam(ts.test_instantane.fields, "temps_max_admis", LIMITE_INSTANTANE_S * 1000) / 1000, non = doc ? doc.non : 0;
   const mesure = n(ts.test_instantane.fields && ts.test_instantane.fields.declenchement) > 0 ? n(ts.test_instantane.fields.declenchement) / 1000 : null;
   return { max, non, mesure, source: doc ? "constructeur" : "generique", declencheur: d ? d.nom : null, horsLimites: mesure !== null && mesure > max + 1e-9 };
 }
@@ -28015,7 +28219,9 @@ function docxEquipementSecurite(eq, schema, locaux, allSites, rapportDate) {
       const an = teinteAnomalieDocx(l.etat);
       const fond = an ? an.fond : k % 2 ? DOCX_ZEBRE : undefined;
       const present = String(l.f.present || "").trim();
-      const date = l.f.dateVerification ? dateFrIso(l.f.dateVerification) : "";
+      // Matériel absent : pas de date ; date postérieure à l'intervention : signalée « à vérifier ».
+      const dateApres = l.f.dateVerification && /^\d{4}-\d{2}-\d{2}/.test(rapportDate || "") && String(l.f.dateVerification).slice(0, 10) > String(rapportDate).slice(0, 10);
+      const date = l.f.dateVerification && String(l.f.present || "").trim() !== "NON" ? dateFrIso(l.f.dateVerification) + (dateApres ? " (à vérifier)" : "") : "";
       const nc = l.f.conformite === "Non conforme";
       return new DOCX.TableRow({ cantSplit: true, children: [
         cell(0, [para([new DOCX.TextRun({ text: l.label, size: 16, color: DOCX_DARK, bold: !!an })]),
@@ -28214,6 +28420,7 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
           { text: modeInjectionEssai(s), etat: null },
           s.essai.fields.courant_injecte && { text: `Valeur injectée : ${s.essai.fields.courant_injecte} ${uInjecte}${modeInjectionEssai(s) === "Injection primaire" && uInjecte === "A" ? " (primaire)" : ""}`, etat: null },
           tol && { text: `Tolérance attendue : ${tol.min} – ${tol.max} ${tol.unite}`, etat: null },
+          (() => { const evM = evalEssaiRelais(eq, s); return evM && evM.masque ? { text: `Seuil masqué : temps relevé conforme au ${evM.masque.nom} (${String(evM.masque.tol.min).replace(".", ",")} – ${String(evM.masque.tol.max).replace(".", ",")} ${evM.masque.tol.unite}), ${evM.masque.nom} non inhibé pendant l'essai`, etat: "warning" } : null; })(),
           asst && asst.seuil?.sensOppose && { text: `Contre-essai sens opposé : ${asst.seuil.sensOppose.toLowerCase()}`, etat: asst.seuil.sensOppose === "Déclenchement" ? "bad" : "ok" },
           asst && (asst.seuil?.nonDeclenche || asst.seuil?.declenche) && { text: `Seuil vérifié : ${asst.seuil.nonDeclenche ? `${asst.seuil.nonDeclenche.toLowerCase()} à ${libelleMultiple(s, facA.nonDeclenche)}` : ""}${asst.seuil.nonDeclenche && asst.seuil.declenche ? ", " : ""}${asst.seuil.declenche ? `${asst.seuil.declenche.toLowerCase()} à ${libelleMultiple(s, facA.declenche)}` : ""}`, etat: asst.seuil.declenche === "Pas de déclenchement" ? "bad" : asst.seuil.nonDeclenche === "Déclenchement" ? "warning" : null },
           ...(asst && Array.isArray(asst.points) ? asst.points.slice(1).filter((p) => [p.l1, p.l2, p.l3].some((x) => String(x || "").trim())).map((p) => {
@@ -28242,6 +28449,11 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
         const t = docxControlTable(b.lignes.map((x) => x.row), !!courbe && b.lignes.length <= 6);
         if (t) elements.push(t);
         if (courbe) elements.push(new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { before: 120, after: 120 }, children: [courbe] }));
+        // Seuil masqué par un seuil plus rapide du même groupement : signalé sous la courbe.
+        if (b.cle) seuilsMasquesRelais(eq).filter((m) => groupeCourbeSeuil(m.b.s) === b.cle).forEach((m) => {
+          const nom = (e) => e.s.label.split(" — ")[0];
+          elements.push(new DOCX.Paragraph({ spacing: { after: 80 }, children: [new DOCX.TextRun({ text: `⚠ ${nom(m.b)} ne peut pas déclencher en service : ${nom(m.a)} agit avant lui sur toute sa plage. Paramétrage à vérifier (seuils inversés ?).`, size: 17, bold: true, color: "B5730A" })] }));
+        });
         // Diagrammes de Fresnel des seuils directionnels essayés (zone, essai, contre-essai, bornes mesurées).
         fresnels.forEach((s) => {
           const im = imageCourbe(genererFresnelSeuil(eq, s), 430, 330); const ev = evalFresnel(eq, s);
@@ -28286,7 +28498,7 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
         const parts = printFieldParts(item, value);
         const cl = classerResultatHuile(eq, item.key, value.fields);
         if (cl) parts.push({ text: `${cl.classe} — ${cl.repere}`, etat: cl.rang === 0 ? "ok" : cl.rang === 1 ? "warning" : "bad" });
-        return { cle: item.key, row: [item.label, parts, value.action, value.etat] };
+        return { cle: item.key, row: ligneControleRapport(item.label, item, value, parts, "resultats") };
       });
       // Un bloc par famille d'analyses (propriétés physiques, vieillissement, gaz dissous, contaminants).
       const groupesH = repartirGroupes(GROUPES_ANALYSE_HUILE, lignesH);
@@ -28417,7 +28629,7 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
 
         if (estBatterieMono(eq)) {
           const mesMono = [g.fields.i1 && `I mesuré : ${g.fields.i1} A`, c1 !== null && `C : ${c1} µF`, q1 !== null && `Q calculé : ${q1} kVAR`].filter(Boolean).join("   ·   ");
-          const horsTol = iTheo !== null && toleranceState(g.fields.i1, Math.round(iTheo * 0.9 * 100) / 100, Math.round(iTheo * 1.1 * 100) / 100) === "bad";
+          const horsTol = iTheo !== null && toleranceState(g.fields.i1, bornesGradin(eq, iTheo).tolMin, bornesGradin(eq, iTheo).tolMax) === "bad";
           if (mesMono) elements.push(new DOCX.Paragraph({ spacing: { after: 6 }, children: [new DOCX.TextRun({ text: mesMono, size: 16, color: horsTol ? DOCX_ORANGE : "333333", bold: horsTol })] }));
         } else if (![g.fields.i1, g.fields.i2, g.fields.i3].some((v) => numOf(v) !== null)) {
           elements.push(new DOCX.Paragraph({ spacing: { after: 6 }, children: [new DOCX.TextRun({ text: "Courants non mesurés.", italics: true, size: 16, color: "66717E" })] }));
@@ -28426,7 +28638,7 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
           ["C (µF, ×3 triangle)", c1, c2, c3],
           ["Q par phase (kVAR)", q1, q2, q3],
         ], undefined, [
-          iTheo !== null ? [g.fields.i1, g.fields.i2, g.fields.i3].map((v) => (toleranceState(v, Math.round(iTheo * 0.9 * 100) / 100, Math.round(iTheo * 1.1 * 100) / 100) === "bad" ? DOCX_ORANGE : null)) : [null, null, null],
+          iTheo !== null ? [g.fields.i1, g.fields.i2, g.fields.i3].map((v) => (toleranceState(v, bornesGradin(eq, iTheo).tolMin, bornesGradin(eq, iTheo).tolMax) === "bad" ? DOCX_ORANGE : null)) : [null, null, null],
         ]));
 
         // Composants du gradin (contacteur, fusibles, condensateurs) : dans le bloc du gradin.
@@ -28434,7 +28646,8 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
           const f = g.fields || {};
           const d = [f[k + "Marque"], f[k + "Modele"], f[k + "Description"] || f[k + "Ref"]].map((x) => String(x || "").trim()).filter(Boolean).join(" ");
           const plus = [k === "contacteur" && f.contacteurBobine && `bobine ${f.contacteurBobine}`, k === "condensateurs" && numOf(f.condensateursQuantite) > 1 && `× ${f.condensateursQuantite}`, f[k + "Annee"] && `${f[k + "Annee"]}`].filter(Boolean).join(", ");
-          return d || plus ? `${nom} : ${d || "—"}${plus ? ` (${plus})` : ""}` : null;
+          if (!d) { const seul = [f[k + "Annee"] && `mis en service en ${f[k + "Annee"]}`, k === "contacteur" && f.contacteurBobine && `bobine ${f.contacteurBobine}`, k === "condensateurs" && numOf(f.condensateursQuantite) > 1 && `× ${f.condensateursQuantite}`].filter(Boolean).join(", "); return seul ? `${nom} : ${seul}` : null; }
+          return `${nom} : ${d}${plus ? ` (${plus})` : ""}`;
         }).filter(Boolean);
         if (composants.length) elements.push(new DOCX.Paragraph({ spacing: { before: 4, after: 4 }, children: [new DOCX.TextRun({ text: "Composants : ", bold: true, size: 15, color: "5A6573" }), new DOCX.TextRun({ text: composants.join("   ·   "), size: 15, color: "5A6573" })] }));
         const extra = [g.fields.selfMA && `Self : ${g.fields.selfMA} mH`, g.fields.selfFrequence && `Fréquence d'accord : ${g.fields.selfFrequence} Hz`, g.action && `Action : ${g.action}`].filter(Boolean).join("   ·   ");
@@ -28678,10 +28891,10 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
             f.l2 && { text: `L2 : ${f.l2}`, etat: tolTheoLigne ? docxColorerEtat(toleranceState(f.l2, tolTheoLigne.min, tolTheoLigne.max), value.etat) : null },
             f.l3 && { text: `L3 : ${f.l3}`, etat: tolTheoLigne ? docxColorerEtat(toleranceState(f.l3, tolTheoLigne.min, tolTheoLigne.max), value.etat) : null },
           ].filter(Boolean);
-          return [item.label, parts, value.action, value.etat];
+          return ligneControleRapport(item.label, item, value, parts, sec.key);
         }
         const parts = printFieldParts(item, value);
-        return [item.label, parts, value.action, value.etat];
+        return ligneControleRapport(item.label, item, value, parts, sec.key);
       });
       // Un bloc par enroulement : HTA (primaire), BT / BT1, BT2 — rapport de transformation et résistances ensemble.
       const deuxSec = deuxSecondairesTransfo(eq);
@@ -28756,7 +28969,7 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
         if (secObj.key === "reglage_disjoncteur" && (value.fields || {}).off === "OFF") parts = [{ text: "Réglé en position OFF", etat: null }, ...(Array.isArray(parts) ? parts : [])];
         if (item.optionnel && !controleRenseigne(item, value) && !String(value.action || "").trim()) return null;
         if (!parts.some((x) => String((x && x.text) ?? x ?? "").trim()) && !String(value.action || "").trim() && !value.etat) return null;
-        return [`${prefixe} — ${item.label}`, parts, value.action, value.etat];
+        return ligneControleRapport(`${prefixe} — ${item.label}`, item, value, parts, secObj.key);
       };
       const idD = eq.identification || {};
       const D = designationsReglages({ reference: idD.referenceRelais, marque: idD.marqueRelais || idD.marque });
@@ -28812,8 +29025,8 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
     const sectionEtat = /^(Type et )?[ÉE]tat\b/i.test(sec.title || ""); // « État de l'installation », « État du by-pass / synoptique », « Type et état report alarme »… : liste d'états, imprimée en version compacte
     const noteNorme = sec.key === "mesure_isolement" && sec.items.some((it) => it.key === "pi" || it.fields?.some((f) => f.key === "pi"))
       ? (eq.type === "Transformateur"
-        ? "CEI 60076-3 / IEEE 43. Tension d'injection identique du début à la fin de l'essai — le type de mesure indique jusqu'où il est poussé : Standard (lecture instantanée), PI = R(10 min)/R(1 min), DAR = R(60 s)/R(10 s). L'enroulement non testé doit être court-circuité (shunté) et relié à la terre."
-        : "IEEE 43 / pratique courante. Tension d'injection identique du début à la fin de l'essai — le type de mesure indique jusqu'où il est poussé : Standard (lecture instantanée), PI = R(10 min)/R(1 min), DAR = R(60 s)/R(10 s). Les phases non mesurées sont reliées à la terre pendant l'essai.")
+        ? "CEI 60076-3 / IEEE 43. Tension d'injection identique du début à la fin de l'essai — le type de mesure indique jusqu'où il est poussé : Standard (lecture instantanée), PI = R(10 min)/R(1 min), DAR = R(60 s)/R(30 s). L'enroulement non testé doit être court-circuité (shunté) et relié à la terre."
+        : "IEEE 43 / pratique courante. Tension d'injection identique du début à la fin de l'essai — le type de mesure indique jusqu'où il est poussé : Standard (lecture instantanée), PI = R(10 min)/R(1 min), DAR = R(60 s)/R(30 s). Les phases non mesurées sont reliées à la terre pendant l'essai.")
       : null;
     if (compact && !courbeAvecFichiers && !noteNorme && !(sec.key === "electriques" && equipementAvecTC(eq) && (eq.controles.tc_dynamique || []).some((tc) => tc.label))) {
       const rowsSec = itemsAffiches.map((item) => { const v = eq.controles[sec.key][item.key] || { action: "", etat: "", fields: {} }; return [item.label, printFieldParts(item, v), v.action, v.etat]; });
@@ -28840,7 +29053,12 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
     const rows = itemsAffiches.map((item) => {
       const value = eq.controles[sec.key][item.key] || { action: "", etat: "", fields: {} };
       const parts = printFieldParts(item, value);
-      return [item.label, parts, value.action, value.etat];
+      // Fusibles installés : le calibre inférieur au repère est la raison de l'état — rappelée sur la ligne.
+      if (item.key === "fusibles_installes" && eq.type === "Interrupteur Fusible HTA") {
+        const vf = calcVerificationFusibleTransfo(eq, (allSites || []).flatMap((x) => x.equipements || []), locaux);
+        if (vf && vf.sousCalibre) parts.push({ text: `Calibre : ${String(vf.inFusible).replace(".", ",")} A, inférieur au repère ${String(vf.coef).replace(".", ",")} × Ib = ${String(vf.seuilMin).replace(".", ",")} A (voir l'analyse ci-dessous)`, etat: "warning" });
+      }
+      return ligneControleRapport(item.label, item, value, parts, sec.key);
     });
     const custom = eq.controles[sec.key + "__custom"] || [];
     custom.forEach((c) => rows.push([c.label || "(action ajoutée)", "", c.action, c.etat]));
@@ -29268,16 +29486,32 @@ function docxSommaire(site, parties) {
 const NIVEAU_SYNOPTIQUE = {
   "Interrupteur HTA": 0, "Comptage HTA": 0, "Disjoncteur HTA": 0, "Contacteur HTA": 0, "Interrupteur Fusible HTA": 1,
   "Transformateur": 2, "Analyse d'huile": 2,
-  "Jeu de barre / Gaine à barre": 3, "Disjoncteur BT": 4, "Interrupteur BT": 4, "Batterie de compensation": 4, "Bilan de puissance": 4, "Inverseur de source": 4,
+  "Jeu de barre / Gaine à barre": 3, "Disjoncteur BT": 4, "Interrupteur BT": 4, "Batterie de compensation": 5, "Bilan de puissance": 4, "Inverseur de source": 4,
   "Onduleur": 5, "By-pass externe": 5, "Onduleur simplifié": 5, "Redresseur chargeur": 5, "Sécurité": 6,
 };
+// Disjoncteur (ou interrupteur) BT d'arrivée qui alimente une batterie de compensation : fonction « Arrivée », même transformateur
+// et, pour un transformateur à deux secondaires, même secondaire. null si aucun (ou plusieurs sans secondaire pour départager).
+function arriveeBTBatterie(bat, eqs) {
+  const id = (bat && bat.identification) || {};
+  const tr = String(id.transformateurAssocie || "").trim().toLowerCase();
+  if (!tr) return null;
+  const cands = (eqs || []).filter((e) => (e.type === "Disjoncteur BT" || e.type === "Interrupteur BT") && (e.identification || {}).fonctionBT === "Arrivée"
+    && String((e.identification || {}).transformateurAssocie || "").trim().toLowerCase() === tr);
+  if (cands.length <= 1) return cands[0] || null;
+  const sec = LISTE_SECONDAIRE_RACCORDE.includes(id.secondaireRaccorde) ? id.secondaireRaccorde : null;
+  const memeSec = sec ? cands.filter((e) => (e.identification || {}).secondaireRaccorde === sec) : [];
+  return memeSec.length === 1 ? memeSec[0] : null;
+}
 function liensSynoptique(eqs, locaux = []) {
   const parRepere = (r) => { const k = String(r || "").trim().toLowerCase(); return k ? eqs.find((e) => repereNorm(e) === k) : null; };
   const liens = [];
   const ajoute = (a, b, pointille) => { if (a && b && a !== b && !liens.some((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a))) liens.push({ a, b, pointille }); };
   eqs.forEach((e) => {
     const id = e.identification || {};
-    if (id.transformateurAssocie) {
+    // Batterie de compensation : alimentée par le disjoncteur BT d'arrivée de son transformateur (TGBT), s'il est saisi.
+    const arrBat = e.type === "Batterie de compensation" ? arriveeBTBatterie(e, eqs) : null;
+    if (arrBat) ajoute(arrBat, e, false);
+    else if (id.transformateurAssocie) {
       const tr = parRepere(id.transformateurAssocie);
       if (tr) {
         if (TYPES_CELLULE_DEPART.includes(e.type)) ajoute(e, tr, false);
@@ -29327,24 +29561,48 @@ function genererSynoptiqueInstallation(site) {
     const rangees = []; // y de chaque rangée et ses cases : sert à faire passer les liens à côté des cases intermédiaires
     let y = 16;
     const cadres = [];
-    groupes.forEach((g) => {
-      const niveaux = [...new Set(g.eqs.map((e) => NIVEAU_SYNOPTIQUE[e.type] ?? 6))].sort((a, b) => a - b);
-      const y0 = y; y += TITRE + 10;
-      niveaux.forEach((n) => {
-        const ligne = g.eqs.filter((e) => (NIVEAU_SYNOPTIQUE[e.type] ?? 6) === n);
-        for (let i = 0; i < ligne.length; i += parLigne) {
-          const lot = ligne.slice(i, i + parLigne);
-          const largeur = lot.length * BW + (lot.length - 1) * GX;
-          const x0 = (W - largeur) / 2;
-          lot.forEach((e, k) => pos.set(e.id, { x: x0 + k * (BW + GX), y, e }));
-          rangees.push({ y, x0, x1: x0 + largeur });
-          y += BH + GY;
-        }
+    // extra[i] : espace ajouté au-dessus de la rangée i quand beaucoup de liens passent dans l'intervalle.
+    const placer = (extra) => {
+      pos.clear(); rangees.length = 0; cadres.length = 0; y = 16;
+      groupes.forEach((g) => {
+        const niveaux = [...new Set(g.eqs.map((e) => NIVEAU_SYNOPTIQUE[e.type] ?? 6))].sort((a, b) => a - b);
+        const y0 = y; y += TITRE + 10;
+        niveaux.forEach((n) => {
+          const ligne = g.eqs.filter((e) => (NIVEAU_SYNOPTIQUE[e.type] ?? 6) === n);
+          for (let i = 0; i < ligne.length; i += parLigne) {
+            const lot = ligne.slice(i, i + parLigne);
+            const largeur = lot.length * BW + (lot.length - 1) * GX;
+            const x0 = (W - largeur) / 2;
+            const ex = extra[rangees.length] || 0;
+            y += ex;
+            lot.forEach((e, k) => pos.set(e.id, { x: x0 + k * (BW + GX), y, e }));
+            rangees.push({ y, x0, x1: x0 + largeur, gapAvant: GY + ex });
+            y += BH + GY;
+          }
+        });
+        y += -GY + 18;
+        cadres.push({ nom: g.nom, y: y0, h: y - y0 });
+        y += 22;
       });
-      y += -GY + 18;
-      cadres.push({ nom: g.nom, y: y0, h: y - y0 });
-      y += 22;
-    });
+    };
+    placer({});
+    {
+      // Nombre de tracés horizontaux attendus dans chaque intervalle : au-delà de 3, l'intervalle s'agrandit.
+      const rangDe = (id) => { const p0 = pos.get(id); return p0 ? rangees.findIndex((r) => Math.abs(r.y - p0.y) < 1) : -1; };
+      const compte = {};
+      const plus = (i) => { compte[i] = (compte[i] || 0) + 1; };
+      liensSynoptique(eqs, site.locaux || []).forEach((l) => {
+        const ia = rangDe(l.a.id), ib = rangDe(l.b.id);
+        if (ia < 0 || ib < 0) return;
+        const [h, b] = ia < ib ? [ia, ib] : [ib, ia];
+        if (h === b) { plus(h + 1); return; }
+        plus(b); if (b > h + 1) plus(h + 1);
+      });
+      const extra = {};
+      // n paliers espacés de 8 autour du centre, à 12 au moins des cases (repères BT1 / BT2) : intervalle ≥ 2 × (⌈(n − 1) / 2⌉ × 8 + 12).
+      Object.keys(compte).forEach((k) => { const besoin = 2 * (Math.ceil((compte[k] - 1) / 2) * 8 + 12) - GY; if (besoin > 0) extra[k] = besoin; });
+      if (Object.keys(extra).length) placer(extra);
+    }
     const H = y + 36;
     const K = 3;
     const c = document.createElement("canvas"); c.width = W * K; c.height = H * K;
@@ -29361,35 +29619,105 @@ function genererSynoptiqueInstallation(site) {
       g.fillStyle = "#5B6B7D"; g.font = "800 11px " + POL; g.textBaseline = "middle"; g.textAlign = "left";
       g.fillText(String(f.nom).toUpperCase().split("").join(String.fromCharCode(8202)), PAD + 14, f.y + 17);
     });
-    // Liens (sous les cases)
+    // Liens (sous les cases) : un tracé propre à chaque lien — couloirs et paliers distincts, sauts aux croisements.
     const liens = liensSynoptique(eqs, site.locaux || []);
-    liens.forEach((l) => {
+    const PAS = 8; // écart entre deux tracés parallèles
+    // Points d'entrée / de sortie répartis sur la largeur de la case quand plusieurs liens y arrivent ou en partent.
+    const entrees = new Map(), sorties = new Map();
+    const prep = liens.map((l) => {
       const a = pos.get(l.a.id), b = pos.get(l.b.id);
-      if (!a || !b) return;
+      if (!a || !b) return null;
+      if (Math.abs(a.y - b.y) < 2) return { l, a, b, meme: true };
+      const [haut, bas] = a.y < b.y ? [a, b] : [b, a];
+      const port = l.port && haut.e === l.a ? l.port : null;
+      const r = { l, haut, bas, port };
+      if (!port) { if (!sorties.has(haut.e.id)) sorties.set(haut.e.id, []); sorties.get(haut.e.id).push(r); }
+      if (!entrees.has(bas.e.id)) entrees.set(bas.e.id, []); entrees.get(bas.e.id).push(r);
+      return r;
+    }).filter(Boolean);
+    sorties.forEach((liste) => { liste.sort((u, v) => u.bas.x - v.bas.x).forEach((r, i) => { r.dxSortie = liste.length > 1 ? (BW * (i + 1)) / (liste.length + 1) : BW / 2; }); });
+    entrees.forEach((liste) => { liste.sort((u, v) => u.haut.x - v.haut.x).forEach((r, i) => { r.dxEntree = liste.length > 1 ? (BW * (i + 1)) / (liste.length + 1) : BW / 2; }); });
+    // Paliers horizontaux : dans l'intervalle entre deux rangées, niveaux centre, −PAS, +PAS, −2·PAS… sans recouvrement.
+    const horiz = []; // { y, x0, x1 }
+    const libreH = (yy, xa, xb) => !horiz.some((h) => Math.abs(h.y - yy) < 2 && Math.min(xa, xb) < Math.max(h.x0, h.x1) + 4 && Math.max(xa, xb) > Math.min(h.x0, h.x1) - 4);
+    const palier = (centre, xa, xb, demi = GY / 2 - 12) => {
+      // Niveaux dans l'intervalle d'abord ; s'ils sont tous pris, on déborde un peu plutôt que de superposer deux tracés.
+      for (const dans of [true, false]) for (let k = 0; k < 15; k++) { const d = Math.ceil(k / 2) * PAS; if (dans && d > demi) break; const yy = centre + (k % 2 ? -1 : 1) * d; if (libreH(yy, xa, xb)) { horiz.push({ y: yy, x0: xa, x1: xb }); return yy; } }
+      horiz.push({ y: centre, x0: xa, x1: xb }); return centre;
+    };
+    // Couloirs verticaux de contournement : un par lien, écartés de PAS vers l'extérieur.
+    const vert = []; // { x, y0, y1 }
+    const libreV = (xx, ya, yb) => !vert.some((v) => Math.abs(v.x - xx) < 3 && Math.min(ya, yb) < Math.max(v.y0, v.y1) + 4 && Math.max(ya, yb) > Math.min(v.y0, v.y1) - 4);
+    const couloir = (base, sens, ya, yb) => {
+      for (let k = 0; k < 12; k++) { const xx = base + sens * k * PAS; if (xx > PAD + 3 && xx < W - PAD - 3 && libreV(xx, ya, yb)) { vert.push({ x: xx, y0: ya, y1: yb }); return xx; } }
+      vert.push({ x: base, y0: ya, y1: yb }); return base;
+    };
+    const traces = [];
+    // Liens électriques d'abord (les plus longs en premier, couloirs extérieurs), puis les liens d'association.
+    prep.filter((r) => !r.meme).sort((u, v) => (u.l.pointille === v.l.pointille ? (v.bas.y - v.haut.y) - (u.bas.y - u.haut.y) : u.l.pointille ? 1 : -1)).forEach((r) => {
+      const { haut, bas, port, l } = r;
+      const x1 = haut.x + (port ? (port === "BT1" ? BW / 4 : (3 * BW) / 4) : r.dxSortie), y1 = haut.y + BH;
+      const x2 = bas.x + r.dxEntree, y2 = bas.y;
+      const traversees = rangees.filter((rg) => rg.y > haut.y + 1 && rg.y < bas.y - 1);
+      // Intervalle au-dessus de la case d'arrivée et intervalle sous la case de départ (agrandis si besoin).
+      const rgBas = rangees.find((rg) => Math.abs(rg.y - bas.y) < 1), gapM = rgBas ? rgBas.gapAvant : GY;
+      const iH = rangees.findIndex((rg) => Math.abs(rg.y - haut.y) < 1), suiv = rangees[iH + 1];
+      const gapA = suiv && Math.abs(suiv.y - (haut.y + BH) - suiv.gapAvant) < 1 ? suiv.gapAvant : GY;
+      if (!traversees.length) {
+        const ym = palier(y2 - gapM / 2, x1, x2, gapM / 2 - 12);
+        traces.push({ l, haut: haut.e.id, bas: bas.e.id, port, pts: [[x1, y1], [x1, ym], [x2, ym], [x2, y2]] });
+        return;
+      }
+      const gx0 = Math.min(...traversees.map((rg) => rg.x0)), gx1 = Math.max(...traversees.map((rg) => rg.x1));
+      // Côté : BT2 à droite, BT1 à gauche ; sinon le côté de la case d'arrivée (tracé le plus court).
+      let droite = x2 > W / 2 + 1;
+      if (port === "BT2") droite = true; else if (port === "BT1") droite = false;
+      const ya = palier(y1 + gapA / 2, x1, droite ? gx1 + GX : gx0 - GX, gapA / 2 - 12);
+      const ym = palier(y2 - gapM / 2, droite ? gx1 + GX : gx0 - GX, x2, gapM / 2 - 12);
+      const xc = droite ? couloir(gx1 + GX / 2 + 4, 1, ya, ym) : couloir(gx0 - GX / 2 - 4, -1, ya, ym);
+      const hA = horiz.find((h) => h.y === ya && (h.x1 === gx1 + GX || h.x1 === gx0 - GX)); if (hA) hA.x1 = xc;
+      const hM = horiz.find((h) => h.y === ym && (h.x0 === gx1 + GX || h.x0 === gx0 - GX)); if (hM) hM.x0 = xc;
+      traces.push({ l, haut: haut.e.id, bas: bas.e.id, port, pts: [[x1, y1], [x1, ya], [xc, ya], [xc, ym], [x2, ym], [x2, y2]] });
+    });
+    // Ordre des points d'arrivée / de départ sur une case : celui des couloirs qui y mènent, pour que les tracés ne se croisent pas en arrivant.
+    const reordonner = (cle, idxPt, idxRef) => {
+      const groupes = new Map();
+      traces.forEach((t) => { if (t.pts.length < 4 || t.port) return; const k = cle(t); if (!k) return; if (!groupes.has(k)) groupes.set(k, []); groupes.get(k).push(t); });
+      groupes.forEach((liste) => {
+        if (liste.length < 2) return;
+        const xs = liste.map((t) => t.pts[idxPt(t)][0]).sort((u, v) => u - v);
+        liste.slice().sort((u, v) => u.pts[idxRef(u)][0] - v.pts[idxRef(v)][0]).forEach((t, i) => { const j = idxPt(t); t.pts[j][0] = xs[i]; t.pts[j + (j === 0 ? 1 : -1)][0] = xs[i]; });
+      });
+    };
+    reordonner((t) => t.bas, (t) => t.pts.length - 1, (t) => t.pts.length - 3);
+    reordonner((t) => t.haut, () => 0, () => 2);
+    // Segments verticaux de tous les tracés : servent aux sauts des segments horizontaux qui les croisent.
+    const verticaux = traces.flatMap((t, i) => t.pts.slice(1).map((pt, k) => ({ i, a: t.pts[k], b: pt })).filter((sg) => Math.abs(sg.a[0] - sg.b[0]) < 0.5));
+    const R = 4;
+    traces.forEach((t, i) => {
+      g.save(); g.strokeStyle = "#3E4A5C"; g.lineWidth = 1.6; if (t.l.pointille) g.setLineDash([5, 4]);
+      g.beginPath(); g.moveTo(t.pts[0][0], t.pts[0][1]);
+      t.pts.slice(1).forEach((pt, k) => {
+        const p0 = t.pts[k];
+        if (Math.abs(p0[1] - pt[1]) < 0.5 && Math.abs(p0[0] - pt[0]) > 0.5) {
+          const sens = pt[0] > p0[0] ? 1 : -1, yy = p0[1];
+          const xs = verticaux.filter((v) => v.i !== i && Math.min(v.a[1], v.b[1]) < yy - 1 && Math.max(v.a[1], v.b[1]) > yy + 1)
+            .map((v) => v.a[0]).filter((xx) => (xx - p0[0]) * sens > R + 1 && (pt[0] - xx) * sens > R + 1).sort((u, v) => (u - v) * sens);
+          xs.forEach((xx) => { g.lineTo(xx - sens * R, yy); g.arc(xx, yy, R, sens > 0 ? Math.PI : 0, sens > 0 ? 0 : Math.PI, sens < 0); });
+        }
+        g.lineTo(pt[0], pt[1]);
+      });
+      g.stroke(); g.restore();
+      // Point d'arrivée sur la case alimentée (liens électriques).
+      if (!t.l.pointille) { const [xe, ye] = t.pts[t.pts.length - 1]; g.fillStyle = "#3E4A5C"; g.beginPath(); g.arc(xe, ye, 2.6, 0, Math.PI * 2); g.fill(); }
+    });
+    // Liens entre cases d'une même rangée
+    prep.filter((r) => r.meme).forEach(({ l, a, b }) => {
       g.save(); g.strokeStyle = "#3E4A5C"; g.lineWidth = 1.6; if (l.pointille) g.setLineDash([5, 4]);
       g.beginPath();
-      if (Math.abs(a.y - b.y) < 2) {
-        const [gch, drt] = a.x < b.x ? [a, b] : [b, a];
-        // Cases voisines : trait direct ; sinon le lien passe sous la rangée (jamais à travers une autre case).
-        if (drt.x - (gch.x + BW) <= GX + 1) { g.moveTo(gch.x + BW, gch.y + BH / 2); g.lineTo(drt.x, drt.y + BH / 2); }
-        else { const yb = gch.y + BH + 10; g.moveTo(gch.x + BW / 2, gch.y + BH); g.lineTo(gch.x + BW / 2, yb); g.lineTo(drt.x + BW / 2, yb); g.lineTo(drt.x + BW / 2, drt.y + BH); }
-      } else {
-        const [haut, bas] = a.y < b.y ? [a, b] : [b, a];
-        const xPort = (l.port && haut.e === l.a) ? (l.port === "BT1" ? BW / 4 : (3 * BW) / 4) : BW / 2; // sortie BT1 / BT2 du transformateur à deux secondaires
-        const x1 = haut.x + xPort, y1 = haut.y + BH, x2 = bas.x + BW / 2, y2 = bas.y;
-        const ym = y2 - GY / 2;
-        // Rangées traversées : le lien les contourne par la gauche (couloir le long de la case la plus à gauche).
-        const traversees = rangees.filter((r) => r.y > haut.y + 1 && r.y < bas.y - 1);
-        if (!traversees.length) { g.moveTo(x1, y1); g.lineTo(x1, ym); g.lineTo(x2, ym); g.lineTo(x2, y2); }
-        else {
-          // Sortie BT2 d'un transformateur à deux secondaires : couloir à droite, pour ne pas croiser la sortie BT1.
-          const xc = l.port === "BT2" && haut.e === l.a
-            ? Math.min(W - PAD - 8, Math.max(...traversees.map((r) => r.x1)) + GX / 2 + 4)
-            : Math.max(PAD + 8, Math.min(...traversees.map((r) => r.x0)) - GX / 2 - 4);
-          const ya = y1 + GY / 2;
-          g.moveTo(x1, y1); g.lineTo(x1, ya); g.lineTo(xc, ya); g.lineTo(xc, ym); g.lineTo(x2, ym); g.lineTo(x2, y2);
-        }
-      }
+      const [gch, drt] = a.x < b.x ? [a, b] : [b, a];
+      if (drt.x - (gch.x + BW) <= GX + 1) { g.moveTo(gch.x + BW, gch.y + BH / 2); g.lineTo(drt.x, drt.y + BH / 2); }
+      else { const yb = palier(gch.y + BH + 10, gch.x + BW / 2, drt.x + BW / 2); g.moveTo(gch.x + BW / 2, gch.y + BH); g.lineTo(gch.x + BW / 2, yb); g.lineTo(drt.x + BW / 2, yb); g.lineTo(drt.x + BW / 2, drt.y + BH); }
       g.stroke(); g.restore();
     });
     // Cases
