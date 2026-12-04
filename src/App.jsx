@@ -42,6 +42,10 @@ const EQUIPMENT_TYPES = [...EQUIPMENT_TYPES_HTABT, ...EQUIPMENT_TYPES_CONVERSION
 // petit constructeur : un contrôle avec Action + État final (+ champs de mesure optionnels)
 const C = (key, label, fields, actionOptions) => ({ key, label, kind: "control", fields: fields || [], actionOptions });
 // un poste "organes internes" : identification (référence / tension), sans conformité
+// Équipements du site affiché (fixé par la fiche équipement à chaque rendu) : listes de choix qui dépendent du site.
+const EQUIPEMENTS_SITE_COURANT = { liste: [], eqId: null };
+const optionsReperesSite = () => [...new Set((EQUIPEMENTS_SITE_COURANT.liste || []).filter((e) => e.id !== EQUIPEMENTS_SITE_COURANT.eqId && !["Sécurité", "Analyse d'huile", "Bilan de puissance"].includes(e.type))
+  .map((e) => String((e.identification || {}).repere || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
 const I = (key, label, fields) => ({
   key, label, kind: "info",
   fields: fields || [{ key: "reference", label: "Référence" }, { key: "tension", label: "Tension" }],
@@ -2799,6 +2803,7 @@ function libelleBlocBatterie(label) {
 function elementBatterieStatus(tension, moyenne, toleranceBasse, toleranceHaute) {
   const v = numOf(tension), m = numOf(moyenne);
   if (v === null || m === null || m === 0) return null;
+  if (v > 1.5 * m) return "suspect"; // valeur impossible pour un bloc de cette tension (ex. 26 V pour 12 V) : saisie à vérifier, jamais un défaut
   const tb = numOf(toleranceBasse) ?? 3, th = numOf(toleranceHaute) ?? 3;
   const min = m * (1 - tb / 100), max = m * (1 + th / 100);
   return v < min || v > max ? "bad" : "ok";
@@ -4129,9 +4134,9 @@ function buildInverseurSchema({ source1Mono = false, source2Mono = false, utilis
         C("environnement_ups_item", "Environnement", [F("etat", "État", null, LISTE_MACHINE_ETAT)]),
       ]},
       { key: "sources", title: "Sources", items: [
-        I("source1_carac", "Source 1 — Caractéristiques", [{ key: "type", label: "Type de source", options: LISTE_TYPE_SOURCE_INV }, { key: "reference", label: "Référence" }]),
+        I("source1_carac", "Source 1 — Caractéristiques", [{ key: "type", label: "Type de source", options: LISTE_TYPE_SOURCE_INV }, { key: "reference", label: "Référence (repère de l'équipement)", options: () => optionsReperesSite() }]),
         C("source1_regime_neutre", "Source 1 — Régime de neutre", [F("valeur", "Valeur", null, LISTE_REGIME_NEUTRE_BT)]),
-        I("source2_carac", "Source 2 — Caractéristiques", [{ key: "type", label: "Type de source", options: LISTE_TYPE_SOURCE_INV }, { key: "reference", label: "Référence" }]),
+        I("source2_carac", "Source 2 — Caractéristiques", [{ key: "type", label: "Type de source", options: LISTE_TYPE_SOURCE_INV }, { key: "reference", label: "Référence (repère de l'équipement)", options: () => optionsReperesSite() }]),
         C("source2_regime_neutre", "Source 2 — Régime de neutre", [F("valeur", "Valeur", null, LISTE_REGIME_NEUTRE_BT)]),
         C("coupure_neutre", "Coupure du neutre"),
       ]},
@@ -5976,15 +5981,19 @@ function prefillInterventionFromSite(site, eqOrList, numeroRI) {
 const RE_CHAMP_PARAMETRE_ESSAI = /^(realise|courant|courantEssai|courant_essai|courant_injecte|v|tension_injection|tensionInjection|unite|typeMesure|type_mesure|temperature|reference|referenceAuto|test_a|ecart_admis|seuil|present|conformite|dateVerification)$|Unite$/;
 // Contrôles concernés : mesures proprement dites (isolement, analyses d'huile, continuité, résistances, rapport, temps de manœuvre, moteur).
 const RE_CONTROLE_MESURE_PURE = /^(continuite_masses|resistance_|resistances_contacts|rapport_par_phase|temps_(ouverture|fermeture|mecanique)$|moteur_rearmement$|mises_terre$)/;
+// Conversion d'énergie : sections de mesures batterie, essai de décharge et sortie continue (onduleurs, redresseurs, onduleurs simplifiés).
+const SECTIONS_MESURE_CONVERSION = ["mesures_batterie_ups", "essai_decharge", "mesures_continu", "batterie"];
 function mesureNonRenseignee(item, value, secKey) {
   if (!item || !value) return false;
   if (value.etat !== "Conforme") return false;
   if (String(value.action || "").trim()) return false;
+  if (item.optionnel) return false;
   const f = value.fields || {};
-  const analyse = secKey === "resultats" || secKey === "mesure_isolement";
+  const conversion = SECTIONS_MESURE_CONVERSION.includes(secKey);
+  const analyse = secKey === "resultats" || secKey === "mesure_isolement" || conversion;
   if (!analyse && !RE_CONTROLE_MESURE_PURE.test(item.key)) return false;
   if ((secKey === "resultats" || (item.fields || []).some((d) => d.key === "realise") || f.realise !== undefined) && f.realise !== "OUI") return false;
-  const mesures = (item.fields || []).filter((d) => !d.hidden && !d.compute && !d.longText && !d.parametre && !RE_CHAMP_PARAMETRE_ESSAI.test(d.key)
+  const mesures = (item.fields || []).filter((d) => !d.hidden && !d.compute && !d.longText && !d.parametre && !(RE_CHAMP_PARAMETRE_ESSAI.test(d.key) && !(conversion && d.key === "v"))
     && (!d.options || secKey === "resultats") && (d.unit || /^(l\d|valeur|conclusion|pi|dar|i\d|u\d+|r\d|synchronisme|temps|courant)$/.test(d.key)));
   if (!mesures.length) return false;
   return mesures.every((d) => f[d.key] === undefined || f[d.key] === null || String(f[d.key]).trim() === "");
@@ -6004,6 +6013,27 @@ function siteExportWarnings(site) {
   if (!site.rapport.intervenant) w.push("L'intervenant principal n'est pas renseigné");
   if (site.equipements.length === 0) w.push("Aucun équipement n'a été ajouté sur ce site");
   { const a = alerteProchaineMaintenance(site.rapport.date, site.rapport.prochaineMaintenance, site.equipements.filter((e) => (RANK_OF[e.etatFinal] ?? 0) >= 2).length); if (a) w.push(a); }
+  site.equipements.forEach((eq) => {
+    const nomEq = `${eq.type}${eq.identification.repere ? " — " + eq.identification.repere : ""}`;
+    // Tensions de bloc impossibles
+    const ents = (eq.controles && eq.controles.elements_dynamique) || [];
+    if (ents.length) {
+      const cfg = eq.controles.releve_config || { toleranceBasse: 3, toleranceHaute: 3 };
+      const ref = moyenneReferenceBatterie(ents.map((e) => numOf(e.fields.tension)).filter((v) => v !== null), cfg.toleranceBasse, cfg.toleranceHaute);
+      const sus = ents.filter((e) => elementBatterieStatus(e.fields.tension, ref, cfg.toleranceBasse, cfg.toleranceHaute) === "suspect");
+      if (sus.length) w.push(`${nomEq} : tension${sus.length > 1 ? "s" : ""} de bloc impossible${sus.length > 1 ? "s" : ""} (${sus.map((e) => `${e.label} : ${e.fields.tension} V`).join(", ")}) — saisie à vérifier, non retenue${sus.length > 1 ? "s" : ""} dans le rapport`);
+    }
+    // P / S relevés incohérents avec U × I
+    [["mesures_normal", "normal"], ["mesures_secours", "secours"], ["mesures_utilisation", "utilisation"]].forEach(([sk, suf]) => {
+      let e2 = null; try { e2 = ecartSReleveCalcule(eq, sk, suf); } catch (err) { e2 = null; }
+      if (e2) w.push(`${nomEq} : S relevé ${String(e2.sRel).replace(".", ",")} kVA pour ${String(e2.s).replace(".", ",")} kVA calculés (U × I) en ${suf} — écart ${e2.pct} %, relevés P / S à vérifier`);
+    });
+    // Action prioritaire sur un équipement seulement « Dégradé »
+    if (eq.etatFinal === "Dégradé") {
+      let t = ""; try { t = texteRemarquesRapport(eq, contexteRemarquesSite(site)); } catch (err) { t = ""; }
+      if (/—\s*Prioritaire/i.test(t)) w.push(`${nomEq} : action prioritaire préconisée alors que l'état final est « Dégradé » (la synthèse indiquera « aucune défaillance ») — état final à vérifier`);
+    }
+  });
   site.equipements.forEach((eq) => {
     if (eq.type !== "Batterie de compensation") return;
     const arr = arriveeBTBatterie(eq, site.equipements);
@@ -10539,7 +10569,7 @@ function ElementsBatteriePanel({ eq, update, idPrefix }) {
                 type="number" step="any" enterKeyHint="next" value={e.fields.tension ?? ""} onChange={(ev) => setField(e.id, "tension", ev.target.value)}
                 style={{
                   ...inputStyle, width: "100%", padding: "3px 2px", fontSize: 11.5, textAlign: "center",
-                  border: `1.5px solid ${elementBatterieStatus(e.fields.tension, moyenne, cfg.toleranceBasse, cfg.toleranceHaute) === "bad" ? "#C0392B" : elementBatterieStatus(e.fields.tension, moyenne, cfg.toleranceBasse, cfg.toleranceHaute) === "ok" ? "#0F8A5F" : "#D8DEE5"}`,
+                  border: `1.5px solid ${elementBatterieStatus(e.fields.tension, moyenne, cfg.toleranceBasse, cfg.toleranceHaute) === "suspect" ? "#B5730A" : elementBatterieStatus(e.fields.tension, moyenne, cfg.toleranceBasse, cfg.toleranceHaute) === "bad" ? "#C0392B" : elementBatterieStatus(e.fields.tension, moyenne, cfg.toleranceBasse, cfg.toleranceHaute) === "ok" ? "#0F8A5F" : "#D8DEE5"}`,
                 }}
               />
               {elementBatterieStatus(e.fields.tension, moyenne, cfg.toleranceBasse, cfg.toleranceHaute) === "bad" && (
@@ -12281,8 +12311,19 @@ function HistoriqueTransformateur({ eq, allSites }) {
     </Card>
   );
 }
+// S relevé (somme des phases) comparé à S = U × I calculé : écart > 20 % = relevé probablement erroné (valeur totale saisie par phase, unité…).
+function ecartSReleveCalcule(eq, sectionKey, suffix) {
+  const s = calcPuissanceApparente(eq, sectionKey, suffix);
+  const f = (((eq.controles || {})[sectionKey] || {})[`puissance_fp_${suffix}`] || {}).fields || {};
+  const vals = ["s1", "s2", "s3"].map((k) => numOf(f[k])).filter((v) => v !== null);
+  if (!s || !vals.length) return null;
+  const sRel = Math.round(vals.reduce((a, b) => a + b, 0) * 100) / 100;
+  const pct = Math.round((Math.abs(sRel - s) / s) * 100);
+  return pct > 20 ? { s, sRel, pct } : null;
+}
 function PuissanceApparenteCalculee({ eq, sectionKey, suffix, mono }) {
   const s = calcPuissanceApparente(eq, sectionKey, suffix);
+  const ecartS = ecartSReleveCalcule(eq, sectionKey, suffix);
   const p = calcPuissanceActive(eq, sectionKey, suffix, mono);
   if (s === null) return null;
   let fpAffiche = null;
@@ -12295,6 +12336,7 @@ function PuissanceApparenteCalculee({ eq, sectionKey, suffix, mono }) {
         <div>Puissance apparente calculée (S = U × I{mono ? "" : " × √3"}) : <b style={{ color: "#1A1F26" }}>{s} kVA</b></div>
         {fpAffiche !== null && <div>FP calculé (à partir du cos φ fondamental et du taux de distorsion courant) : <b style={{ color: "#1A1F26" }}>{fpAffiche}</b></div>}
         {p !== null && <div>Puissance active calculée (P = S × FP) : <b style={{ color: "#1A1F26" }}>{p} kW</b></div>}
+        {ecartS && <div style={{ color: "#B5730A" }}>⚠ S relevé {String(ecartS.sRel).replace(".", ",")} kVA pour {String(ecartS.s).replace(".", ",")} kVA calculés (écart {ecartS.pct} %) : relevés P / S à vérifier (total saisi sur une phase ? unité ?) — non imprimé.</div>}
       </div>
     </Card>
   );
@@ -19462,6 +19504,7 @@ function champMarqueLie(key, schema) {
 const marqueLiee = (e, key, champM) => { const id = (e && e.identification) || {}; return (champM === "marqueRelais" ? id.marqueRelais || id.marque : id[champM]) || ""; };
 const EquipementCard = React.memo(function EquipementCard({ eq, update, remove, removable = true, onDuplicate, locaux = [], allEquipements = [], allSites = [], caracteristiquesLibrary = {}, apprendreCaracteristique, remplacementsEnAttente = [], rapportDate = "", prochaineMaintenance = "" }) {
   const [open, setOpen] = useState(true);
+  EQUIPEMENTS_SITE_COURANT.liste = allEquipements; EQUIPEMENTS_SITE_COURANT.eqId = eq.id;
   const schema = schemaFiltreeParNiveau(getSchema(eq), eq.niveauMaintenance);
   const setIdentification = (k, v) => {
     const id2 = { ...eq.identification, [k]: v };
@@ -26015,7 +26058,8 @@ function grouperElementsParBranche(entries) {
 function genererGraphiqueElementsBatterie(entries, moyenne, toleranceBasse, toleranceHaute, titre, bornesCommunes) {
   if (typeof document === "undefined" || !document.createElement || !entries.length) return null;
   try {
-    const valeurs = entries.map((e) => numOf(e.fields.tension));
+    // Valeurs de saisie impossibles (> 1,5 × la référence) : hors graphique.
+    const valeurs = entries.map((e) => { const v = numOf(e.fields.tension); return v !== null && elementBatterieStatus(v, moyenne, toleranceBasse, toleranceHaute) === "suspect" ? null : v; });
     const valides = valeurs.filter((v) => v !== null);
     if (!valides.length) return null;
     const n = entries.length;
@@ -28534,7 +28578,9 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
       const fr = (v) => String(Math.round(v * 100) / 100).replace(".", ",");
       const modeTitre = !cfg.mode || /floating/i.test(cfg.mode) ? "DE FLOATING" : `(${String(cfg.mode).toUpperCase()})`;
       // Seuils haut et bas COMMUNS à toutes les branches : calculés sur la moyenne de l'ensemble des éléments (comme à l'écran), pas branche par branche.
-      const toutesValeurs = entries.map((e) => numOf(e.fields.tension)).filter((v) => v !== null);
+      const moyenneB0 = moyenneReferenceBatterie(entries.map((e) => numOf(e.fields.tension)).filter((v) => v !== null), cfg.toleranceBasse, cfg.toleranceHaute);
+      // Valeurs de saisie impossibles (> 1,5 × la référence) : ni comptées, ni tracées, ni imprimées.
+      const toutesValeurs = entries.map((e) => numOf(e.fields.tension)).filter((v) => v !== null && elementBatterieStatus(v, moyenneB0, cfg.toleranceBasse, cfg.toleranceHaute) !== "suspect");
       const moyenneB = moyenneReferenceBatterie(toutesValeurs, cfg.toleranceBasse, cfg.toleranceHaute);
       const bornesCommunes = toutesValeurs.length && moyenneB !== null ? { min: Math.min(...toutesValeurs, moyenneB * (1 - tb / 100)), max: Math.max(...toutesValeurs, moyenneB * (1 + th / 100)) } : null;
       groupes.forEach((groupe, indexGroupe) => {
@@ -28542,7 +28588,7 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
         const titreGraphique = `TENSION ${modeTitre} PAR BLOC (V)${sousTitre ? " · " + sousTitre : ""}`.toUpperCase();
         const graph = genererGraphiqueElementsBatterie(groupe.items, moyenneB, cfg.toleranceBasse, cfg.toleranceHaute, titreGraphique, plusieursBranches ? bornesCommunes : null);
         const imgGraph = graph ? docxImage(graph.dataUrl, graph.largeur, graph.hauteur) : null;
-        const evalues = groupe.items.filter((e) => e.fields.tension);
+        const evalues = groupe.items.filter((e) => e.fields.tension && elementBatterieStatus(e.fields.tension, moyenneB, cfg.toleranceBasse, cfg.toleranceHaute) !== "suspect");
         const defaillants = evalues.filter((e) => elementBatterieStatus(e.fields.tension, moyenneB, cfg.toleranceBasse, cfg.toleranceHaute) === "bad");
         // Le titre de la section (pour la première branche), le graphique et sa légende ne forment qu'un
         // seul bloc : le titre ne peut pas rester seul en bas d'une page, avec le graphique page suivante.
@@ -28807,7 +28853,7 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
       const rows5 = sec.items.filter((item) => !(item.optionnel && !controleRenseigne(item, eq.controles[sec.key][item.key]))).map((item) => {
         const value = eq.controles[sec.key][item.key] || { action: "", etat: "", fields: {} };
         const parts = printFieldParts(item, value);
-        return [String(item.label).replace(/\s*\((?:[^()]*—\s*)?facultatif\)/i, "").replace(/\s*\(constructeur \/ mise en service\)/i, ""), parts, value.action, value.etat];
+        return ligneControleRapport(String(item.label).replace(/\s*\((?:[^()]*—\s*)?facultatif\)/i, "").replace(/\s*\(constructeur \/ mise en service\)/i, ""), item, value, parts, sec.key);
       });
       const t5 = docxControlTable(rows5);
       if (t5) elements.push(t5);
@@ -28845,7 +28891,7 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
       const rows6 = sec.items.filter((item) => !(item.optionnel && !controleRenseigne(item, eq.controles[sec.key][item.key]))).map((item) => {
         const value = eq.controles[sec.key][item.key] || { action: "", etat: "", fields: {} };
         const parts = printFieldParts(item, value);
-        return [String(item.label).replace(/\s*\((?:[^()]*—\s*)?facultatif\)/i, "").replace(/\s*\(constructeur \/ mise en service\)/i, ""), parts, value.action, value.etat];
+        return ligneControleRapport(String(item.label).replace(/\s*\((?:[^()]*—\s*)?facultatif\)/i, "").replace(/\s*\(constructeur \/ mise en service\)/i, ""), item, value, parts, sec.key);
       });
       const t6 = docxControlTable(rows6);
       if (t6) elements.push(t6);
@@ -29509,6 +29555,14 @@ function arriveeBTBatterie(bat, eqs) {
   const memeSec = sec ? cands.filter((e) => (e.identification || {}).secondaireRaccorde === sec) : [];
   return memeSec.length === 1 ? memeSec[0] : null;
 }
+// Niveau (rangée) d'un équipement dans son local ; un inverseur alimenté par un onduleur / redresseur se place sous lui.
+function niveauSynoptique(e, eqs) {
+  const n = NIVEAU_SYNOPTIQUE[e.type] ?? 6;
+  if (e.type !== "Inverseur de source") return n;
+  const reps = ["source1_carac", "source2_carac"].map((k) => String(((((e.controles || {}).sources || {})[k] || {}).fields || {}).reference || "").trim().toLowerCase()).filter(Boolean);
+  const niv = (eqs || []).filter((x) => reps.includes(repereNorm(x))).map((x) => NIVEAU_SYNOPTIQUE[x.type] ?? 6);
+  return niv.length ? Math.max(n, Math.max(...niv) + 0.5) : n;
+}
 function liensSynoptique(eqs, locaux = []) {
   const parRepere = (r) => { const k = String(r || "").trim().toLowerCase(); return k ? eqs.find((e) => repereNorm(e) === k) : null; };
   const liens = [];
@@ -29542,6 +29596,12 @@ function liensSynoptique(eqs, locaux = []) {
       if (cible) ajoute(e, cible, false);
     }
     if (e.type === "By-pass externe") listeRepere(id.onduleursRaccordes).forEach((r) => ajoute(parRepere(r), e, true));
+    // Inverseur de source : ses sources 1 et 2 (référence = repère d'un équipement du site) l'alimentent.
+    if (e.type === "Inverseur de source") ["source1_carac", "source2_carac"].forEach((k) => {
+      const ref = ((((e.controles || {}).sources || {})[k] || {}).fields || {}).reference;
+      const src = parRepere(ref);
+      if (src) ajoute(src, e, false);
+    });
     if (/^Onduleur/.test(e.type)) listeRepere(id.machinesParallele).forEach((r) => ajoute(e, parRepere(r), true));
   });
   return liens;
@@ -29558,7 +29618,7 @@ function genererSynoptiqueInstallation(site) {
       const cle = loc ? loc.id : "__sans__";
       let g = groupes.find((x) => x.cle === cle);
       if (!g) { g = { cle, nom: loc ? (loc.nom || "Local sans nom") : "Autres équipements", eqs: [], niv: Infinity }; groupes.push(g); }
-      g.eqs.push(e); g.niv = Math.min(g.niv, NIVEAU_SYNOPTIQUE[e.type] ?? 6);
+      g.eqs.push(e); g.niv = Math.min(g.niv, niveauSynoptique(e, eqs));
     });
     groupes.sort((a, b) => a.niv - b.niv);
     const W = 1000, BW = 170, BH = 50, GX = 18, GY = 34, PAD = 20, TITRE = 30;
@@ -29572,10 +29632,10 @@ function genererSynoptiqueInstallation(site) {
     const placer = (extra) => {
       pos.clear(); rangees.length = 0; cadres.length = 0; y = 16;
       groupes.forEach((g) => {
-        const niveaux = [...new Set(g.eqs.map((e) => NIVEAU_SYNOPTIQUE[e.type] ?? 6))].sort((a, b) => a - b);
+        const niveaux = [...new Set(g.eqs.map((e) => niveauSynoptique(e, eqs)))].sort((a, b) => a - b);
         const y0 = y; y += TITRE + 10;
         niveaux.forEach((n) => {
-          const ligne = g.eqs.filter((e) => (NIVEAU_SYNOPTIQUE[e.type] ?? 6) === n);
+          const ligne = g.eqs.filter((e) => niveauSynoptique(e, eqs) === n);
           for (let i = 0; i < ligne.length; i += parLigne) {
             const lot = ligne.slice(i, i + parLigne);
             const largeur = lot.length * BW + (lot.length - 1) * GX;
