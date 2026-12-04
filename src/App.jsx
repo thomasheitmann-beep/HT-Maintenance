@@ -22010,8 +22010,8 @@ function BandeauArchives({ archives, compact = false }) {
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", padding: compact ? "7px 10px" : "10px 14px", marginBottom: compact ? 8 : 14, border: "1px solid #D8DEE5", borderRadius: 10, background: "#F3F6FA", fontSize: compact ? 11.5 : 12.5, color: "#3E4A5C" }}>
       <span>
         {tousCharges
-          ? <>Archives affichées : <b>{archives.nombre}</b> RMP antérieur{archives.nombre > 1 ? "s" : ""} à {archives.annee} (pour cette session).</>
-          : <><b>{archives.nombre}</b> RMP antérieur{archives.nombre > 1 ? "s" : ""} à {archives.annee} archivé{archives.nombre > 1 ? "s" : ""} sur le serveur (non chargé{archives.nombre > 1 ? "s" : ""} sur l'appareil).</>}
+          ? <>Archives affichées : <b>{archives.nombre}</b> HTM-MP antérieur{archives.nombre > 1 ? "s" : ""} à {archives.annee} (pour cette session).</>
+          : <><b>{archives.nombre}</b> HTM-MP antérieur{archives.nombre > 1 ? "s" : ""} à {archives.annee} archivé{archives.nombre > 1 ? "s" : ""} sur le serveur (non chargé{archives.nombre > 1 ? "s" : ""} sur l'appareil).</>}
         {archives.erreur && <span style={{ display: "block", color: "#C0392B", marginTop: 4 }}>{archives.erreur}</span>}
       </span>
       {!tousCharges && (
@@ -23470,7 +23470,7 @@ function FicheEquipementHistorique({ p, interventions, onRetour, onOpenSite, onO
                 <StatusBadge label={v.eq.etatFinal || "Conforme"} size="sm" />
                 {change && <span style={{ fontSize: 11.5, color: "#B5730A", fontWeight: 600 }}>{precedent.eq.etatFinal || "Conforme"} → {v.eq.etatFinal || "Conforme"}</span>}
                 <span style={{ fontSize: 11.5, color: "#5B6B7D", flex: "1 1 200px" }}>{aplatirRemarques(texteRemarquesRapport(v.eq, contexteRemarquesSite(v.site))).slice(0, 140)}{aplatirRemarques(texteRemarquesRapport(v.eq, contexteRemarquesSite(v.site))).length > 140 ? "…" : ""}</span>
-                <button onClick={() => onOpenSite(v.site.id)} style={btnGhost(BRAND.blue)}>Ouvrir le RMP</button>
+                <button onClick={() => onOpenSite(v.site.id)} style={btnGhost(BRAND.blue)}>Ouvrir le HTM-MP</button>
               </div>
             );
           })}
@@ -30900,8 +30900,8 @@ async function generateInterventionDocx(iv, sites = []) {
   return DOCX.Packer.toBlob(doc);
 }
 
-// Nom des fichiers Word : <PRÉFIXE>_<date>_<client>_<site>.docx — RI pour un compte rendu d'intervention,
-// RMP pour un rapport de maintenance. Date au format AAAA-MM-JJ (classement chronologique) ; accents
+// Nom des fichiers Word : <PRÉFIXE>_<date>_<client>_<site>.docx — HTM-CRI pour un compte rendu d'intervention,
+// HTM-MP pour un rapport de maintenance préventive. Date au format AAAA-MM-JJ (classement chronologique) ; accents
 // retirés pour rester lisible sur tous les systèmes. Une partie vide est simplement omise.
 function morceauNomFichier(texte) {
   return String(texte || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "");
@@ -30912,8 +30912,8 @@ function nomFichierDocument(prefixe, dateISO, client, site) {
   const parties = [c, s && s !== c ? s : ""].filter(Boolean);
   return `${prefixe}_${date}_${parties.length ? parties.join("_") : "site"}.docx`;
 }
-function nomFichierIntervention(iv) { return nomFichierDocument("CRI", iv.date, iv.client, iv.site); }
-function nomFichierMaintenance(site) { return nomFichierDocument("RMP", site.rapport && site.rapport.date, site.client, site.nom || site.local); }
+function nomFichierIntervention(iv) { return nomFichierDocument("HTM-CRI", iv.date, iv.client, iv.site); }
+function nomFichierMaintenance(site) { return nomFichierDocument("HTM-MP", site.rapport && site.rapport.date, site.client, site.nom || site.local); }
 function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -31723,7 +31723,7 @@ function DonneesModal({ user, onFermer, onExporter, derniereSauvegarde, donneesP
         <div style={carte}>
           <div style={titre}>Télécharger une sauvegarde complète</div>
           <div style={texte}>
-            Tous les RMP (archives comprises), les comptes rendus d'intervention, les clients, les contacts et la bibliothèque de caractéristiques, dans un fichier à conserver (Mac, iCloud…).
+            Tous les HTM-MP (archives comprises), les comptes rendus d'intervention, les clients, les contacts et la bibliothèque de caractéristiques, dans un fichier à conserver (Mac, iCloud…).
             Les photos restent sur le serveur : la sauvegarde contient leurs liens.
           </div>
           <div style={{ ...texte, marginTop: 6, color: jours === null || jours > 30 ? "#B5730A" : "#0F8A5F", fontWeight: 600 }}>
@@ -31752,7 +31752,7 @@ function DonneesModal({ user, onFermer, onExporter, derniereSauvegarde, donneesP
                     <th style={{ padding: "5px 8px", fontSize: 11.5, textAlign: "left" }}>Données</th><th style={{ padding: "5px 8px", fontSize: 11.5 }}>Dans le fichier</th><th style={{ padding: "5px 8px", fontSize: 11.5 }}>À ajouter</th><th style={{ padding: "5px 8px", fontSize: 11.5 }}>Déjà présents</th>
                   </tr></thead>
                   <tbody>
-                    {ligneBilan("RMP (sites)", fichier.analyse.sites)}
+                    {ligneBilan("HTM-MP (sites)", fichier.analyse.sites)}
                     {ligneBilan("Comptes rendus d'intervention", fichier.analyse.interventions)}
                     {ligneBilan("Contacts", fichier.analyse.contacts)}
                     {ligneBilan("Clients", fichier.analyse.clients, "(jamais modifiés)")}
@@ -31761,7 +31761,7 @@ function DonneesModal({ user, onFermer, onExporter, derniereSauvegarde, donneesP
                 {fichier.analyse.valeursCaracNouvelles > 0 && <div style={{ ...texte, marginTop: 6 }}>Bibliothèque de caractéristiques : {fichier.analyse.valeursCaracNouvelles} valeur(s) à ajouter.</div>}
                 <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 10, fontSize: 12.5, color: "#3E4A5C", cursor: "pointer" }}>
                   <input type="checkbox" checked={remplacer} onChange={(e) => setRemplacer(e.target.checked)} style={{ marginTop: 2 }} />
-                  <span>Remplacer aussi les RMP, rapports et contacts <b>déjà présents</b> par leur version de la sauvegarde (à n'utiliser que pour annuler des modifications erronées).</span>
+                  <span>Remplacer aussi les HTM-MP, rapports et contacts <b>déjà présents</b> par leur version de la sauvegarde (à n'utiliser que pour annuler des modifications erronées).</span>
                 </label>
                 <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 10 }}>
                   <button onClick={() => setFichier(null)} style={btnGhost()}>Annuler</button>
@@ -31777,7 +31777,7 @@ function DonneesModal({ user, onFermer, onExporter, derniereSauvegarde, donneesP
           <div style={carte}>
             <div style={titre}>Photos et documents inutilisés</div>
             <div style={texte}>
-              Recherche, dans le stockage, les photos et PDF qui ne sont plus cités par aucun RMP, compte rendu d'intervention, client ou contact (archives comprises) et datent de plus de {AGE_MINI_ORPHELIN_JOURS} jours.
+              Recherche, dans le stockage, les photos et PDF qui ne sont plus cités par aucun HTM-MP, compte rendu d'intervention, client ou contact (archives comprises) et datent de plus de {AGE_MINI_ORPHELIN_JOURS} jours.
               L'analyse ne supprime rien : la liste s'affiche d'abord pour vérification.
             </div>
             {(photos.etat === "repos" || photos.etat === "erreur" || photos.etat === "fini") && (
@@ -32863,7 +32863,7 @@ function AppPrincipale({ currentUser, onLogout }) {
     let archivesPourExport = sitesArchives;
     if (archivesInfo.length > sitesArchives.length) {
       const r = await chargerArchives();
-      if (r === null && !window.confirm("Les RMP archivés n'ont pas pu être chargés (réseau ?). Télécharger une sauvegarde SANS ces archives ?")) return;
+      if (r === null && !window.confirm("Les HTM-MP archivés n'ont pas pu être chargés (réseau ?). Télécharger une sauvegarde SANS ces archives ?")) return;
       archivesPourExport = r || sitesArchives;
     }
     const idsActifs = new Set(sites.map((s) => s.id));
@@ -32913,7 +32913,7 @@ function AppPrincipale({ currentUser, onLogout }) {
     if (clAjout.length) setClientsRegistry((cur) => { const presents = new Set(cur.map((x) => x.id)); return [...cur, ...clAjout.filter((x) => !presents.has(x.id))]; });
     if (data.caracteristiques && typeof data.caracteristiques === "object") setCaracteristiquesLibrary((cur) => fusionnerCaracteristiques(null, data.caracteristiques, cur));
     const morceaux = [
-      [sitesAjout.length, "RMP ajouté", "RMP ajoutés"], [sitesRempl.length, "RMP remplacé", "RMP remplacés"],
+      [sitesAjout.length, "HTM-MP ajouté", "HTM-MP ajoutés"], [sitesRempl.length, "HTM-MP remplacé", "HTM-MP remplacés"],
       [ivAjout.length, "compte rendu d'intervention ajouté", "comptes rendus d'intervention ajoutés"], [ivRempl.length, "compte rendu d'intervention remplacé", "comptes rendus d'intervention remplacés"],
       [ctAjout.length, "contact ajouté", "contacts ajoutés"], [ctRempl.length, "contact remplacé", "contacts remplacés"], [clAjout.length, "client ajouté", "clients ajoutés"],
     ].filter(([n]) => n).map(([n, un, plusieurs]) => `${n} ${n > 1 ? plusieurs : un}`);
