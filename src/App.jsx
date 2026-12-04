@@ -19138,7 +19138,9 @@ function preconisationsDepuisConstats(constats) {
     .sort((a, b) => (groupes[b].rang - groupes[a].rang) || (ORDRE_RECO.indexOf(a) - ORDRE_RECO.indexOf(b)))
     .map((cle) => {
       const g = groupes[cle];
-      const sujets = listeFr([...new Set(g.sujets)].map((x) => (cle === "usure" || /^[A-ZÉ0-9]{2}/.test(String(x)) ? x : String(x).charAt(0).toLowerCase() + String(x).slice(1))));
+      // Repères de mesure (« Phase 2 - Terre », « BT – Terre », « HTA – BT »…) : majuscule conservée.
+      const repereMesure = (x) => /^(Phase\s*\d|HTA|BT\d?|L\d|Terre)\b/.test(String(x)) || /\s[-–]\s(Terre|Masse|HTA|BT\d?|Phase)/.test(String(x));
+      const sujets = listeFr([...new Set(g.sujets)].map((x) => (cle === "usure" || /^[A-ZÉ0-9]{2}/.test(String(x)) || repereMesure(x) ? x : String(x).charAt(0).toLowerCase() + String(x).slice(1))));
       const t = String(RECO_PAR_CATEGORIE[cle](sujets, g)).trim().replace(/[.\s]+$/, "");
       return finPhrase(g.rang >= 2 ? `${t} — Prioritaire` : t);
     });
@@ -30682,7 +30684,16 @@ function pointImportantEquipementRI(e, site) {
   const court = (t, n) => { const x = String(t).replace(/\s+/g, " ").trim().split(/\.\s+(?=[A-ZÉÈÀ])/)[0].replace(/[.\s]+$/, ""); return x.length > n ? x.slice(0, n).replace(/\s+\S*$/, "") + "…" : x; };
   // Jusqu'à deux constats (les plus graves d'abord, dans l'ordre des remarques).
   const deux = constats.slice(0, 2).map((c) => court(c, constats.length > 1 ? 140 : 170));
-  return { constat: deux.join(" ; "), preco: precos.length ? court(String(precos[0]).replace(/\s*—\s*Prioritaire\.?$/i, ""), 120) : "", prioritaire: precos.length ? /Prioritaire/i.test(precos[0]) : false, autres: Math.max(0, constats.length - 2) };
+  // Préconisations : jusqu'à deux, dans le même ordre de gravité ; une longue liste entre parenthèses (détail des seuils,
+  // des sujets…) est retirée — le détail figure dans le rapport de maintenance.
+  const simplifier = (t) => {
+    let x = String(t).replace(/\s*—\s*Prioritaire\.?$/i, "").replace(/[.\s]+$/, "");
+    const i = x.indexOf(" (");
+    if (x.length > 100 && i >= 20) x = x.slice(0, i);
+    return court(x, 130);
+  };
+  const precosPI = precos.slice(0, 2).map((t, i) => { const x = simplifier(t); return { texte: i > 0 && /^[A-ZÉÈÀ][a-zéèàêç]/.test(x) ? x.charAt(0).toLowerCase() + x.slice(1) : x, prioritaire: /Prioritaire/i.test(t) }; });
+  return { constat: deux.join(" ; "), precos: precosPI, preco: precosPI.map((x) => x.texte).join(" ; "), prioritaire: precosPI.some((x) => x.prioritaire), autres: Math.max(0, constats.length - 2) };
 }
 // Synthèse minimale en deux phrases : ce qui a été fait, puis le bilan des équipements contrôlés.
 function phraseSyntheseIntervention(iv, tousTechniciens) {
@@ -30855,7 +30866,10 @@ async function generateInterventionDocx(iv, sites = []) {
         new DOCX.TextRun({ text: "\u00A0\u00A0" + nomEquipementRI(e), bold: true, size: 18, color: DOCX_DARK }),
         new DOCX.TextRun({ text: ` (${motsEtat(e.etat)}) : `, size: 17, color: r >= 2 ? DOCX_RED : DOCX_ORANGE }),
         new DOCX.TextRun({ text: p.constat + (p.constat.endsWith("…") ? "" : "."), size: 18, color: DOCX_DARK }),
-        ...(p.preco ? [new DOCX.TextRun({ text: "  → " + p.preco + (r >= 2 || p.prioritaire ? " (prioritaire)" : "") + ".", size: 17, italics: true, color: "4A5563" })] : []),
+        ...(p.precos && p.precos.length ? [(() => {
+          const t = p.precos.map((x, i) => x.texte + (x.prioritaire || (r >= 2 && i === 0 && !p.prioritaire) ? " (prioritaire)" : "")).join(" ; ");
+          return new DOCX.TextRun({ text: "  → " + t + (t.endsWith("…") ? "" : "."), size: 17, italics: true, color: "4A5563" });
+        })()] : []),
       ] }));
       children.push(...lignesPI);
       const reste = points.length - MAX_PI + points.slice(0, MAX_PI).reduce((n, x) => n + x.p.autres, 0);
