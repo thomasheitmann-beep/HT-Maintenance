@@ -2829,6 +2829,39 @@ function moyenneReferenceBatterie(valeurs, toleranceBasse, toleranceHaute) {
   }
   return Math.round(ref * 1000) / 1000;
 }
+// Référence du relevé des blocs batterie :
+//  - en floating, si la tension de floating de la batterie et le nombre de blocs par branche sont connus : floating ÷ nombre de blocs
+//    (indépendante des valeurs relevées une à une : un grand nombre de blocs défectueux ne peut pas la fausser) ;
+//  - sinon, ou si ce calcul est incohérent avec le relevé (floating ÷ blocs à plus de 5 % de la moyenne des blocs relevés, alors
+//    qu'en floating la tension de la branche est la somme des blocs : nombre de blocs ou floating erroné), référence calculée sur
+//    le relevé (médiane, puis moyenne des blocs dans la tolérance).
+// Les valeurs impossibles (> 1,5 × la référence) ne sont jamais prises en compte.
+function referenceReleveBatterie(eq, valeursBrutes) {
+  const cfg = (eq && eq.controles && eq.controles.releve_config) || { toleranceBasse: 3, toleranceHaute: 3 };
+  const tb = cfg.toleranceBasse, th = cfg.toleranceHaute;
+  const brutes = (valeursBrutes || []).map(numOf).filter((v) => v !== null);
+  const ref0 = moyenneReferenceBatterie(brutes, tb, th);
+  const vals = brutes.filter((v) => elementBatterieStatus(v, ref0, tb, th) !== "suspect");
+  const refReleve = moyenneReferenceBatterie(vals, tb, th);
+  const nbHors = (r) => vals.filter((v) => elementBatterieStatus(v, r, tb, th) === "bad").length;
+  const base = { ref: refReleve, base: "releve", vals, majoriteHors: vals.length >= 4 && refReleve !== null && nbHors(refReleve) > vals.length / 2 };
+  const floating = !cfg.mode || /floating/i.test(cfg.mode);
+  const c = eq && eq.controles && eq.controles.batterie_id && eq.controles.batterie_id.batterie_caracteristiques ? eq.controles.batterie_id.batterie_caracteristiques.fields || {} : {};
+  const nb = numOf(c.nombreBlocsParBranche);
+  const mbu = (eq && eq.controles && eq.controles.mesures_batterie_ups) || {};
+  const dP = numOf(mbu.floating_demi_plus?.fields?.v), dM = numOf(mbu.floating_demi_moins?.fields?.v);
+  const vF = configBatterie(eq) === "demi" && dP !== null && dM !== null ? dP + dM : numOf(mbu.tension_floating?.fields?.v);
+  if (!floating || !nb || nb <= 0 || !vF || !vals.length) return base;
+  const refF = Math.round((vF / nb) * 1000) / 1000;
+  const moyBrute = vals.reduce((a, b) => a + b, 0) / vals.length;
+  if (Math.abs(refF - moyBrute) / moyBrute > 0.05) return { ...base, incoherent: { refF, vF, nb } };
+  return { ref: refF, base: "floating", vF, nb, vals, majoriteHors: vals.length >= 4 && nbHors(refF) > vals.length / 2 };
+}
+// Libellé de la référence (écran et rapport).
+function libelleReferenceReleve(r, fr) {
+  if (!r || r.ref === null || r.ref === undefined) return "";
+  return r.base === "floating" ? `Référence ${fr(r.ref)} V (floating ${fr(r.vF)} V ÷ ${r.nb} blocs)` : `Moyenne ${fr(r.ref)} V`;
+}
 const GRADIN_FIELD_DEFS = [
   { key: "q" }, { key: "u" }, { key: "i1" }, { key: "i2" }, { key: "i3" }, { key: "typeGradin" }, { key: "description" },
   { key: "selfMA" }, { key: "selfFrequence" },
@@ -2930,7 +2963,7 @@ function elementsBatterieHorsTolerance(eq) {
   const cfg = eq.controles.releve_config || { toleranceBasse: 3, toleranceHaute: 3 };
   const valeurs = entries.map((e) => numOf(e.fields.tension)).filter((v) => v !== null);
   if (!valeurs.length) return false;
-  const moyenne = moyenneReferenceBatterie(valeurs, cfg.toleranceBasse, cfg.toleranceHaute);
+  const moyenne = referenceReleveBatterie(eq, valeurs).ref;
   return entries.some((e) => elementBatterieStatus(e.fields.tension, moyenne, cfg.toleranceBasse, cfg.toleranceHaute) === "bad");
 }
 // Détection générique : toute mesure (L1/L2/L3, valeur, Rd...) qui dépasse la tolérance déclarée
@@ -6021,8 +6054,12 @@ function siteExportWarnings(site) {
     const ents = (eq.controles && eq.controles.elements_dynamique) || [];
     if (ents.length) {
       const cfg = eq.controles.releve_config || { toleranceBasse: 3, toleranceHaute: 3 };
-      const ref = moyenneReferenceBatterie(ents.map((e) => numOf(e.fields.tension)).filter((v) => v !== null), cfg.toleranceBasse, cfg.toleranceHaute);
-      const sus = ents.filter((e) => elementBatterieStatus(e.fields.tension, ref, cfg.toleranceBasse, cfg.toleranceHaute) === "suspect");
+      const refR = referenceReleveBatterie(eq, ents.map((e) => numOf(e.fields.tension)).filter((v) => v !== null));
+      const ref = refR.ref;
+      const fr2 = (v) => String(Math.round(v * 100) / 100).replace(".", ",");
+      if (refR.incoherent) w.push(`${nomEq} : floating ${fr2(refR.incoherent.vF)} V ÷ ${refR.incoherent.nb} blocs = ${fr2(refR.incoherent.refF)} V par bloc, incohérent avec le relevé des blocs — nombre de blocs ou tension de floating à vérifier (référence calculée sur le relevé)`);
+      if (refR.majoriteHors) w.push(`${nomEq} : plus de la moitié des blocs hors tolérance — ${refR.base === "floating" ? "relevé à vérifier" : "référence du relevé à vérifier (renseigner la tension de floating et le nombre de blocs par branche)"}`);
+      const sus = ents.filter((e) => elementBatterieStatus(e.fields.tension, moyenneReferenceBatterie(ents.map((x) => numOf(x.fields.tension)).filter((v) => v !== null), cfg.toleranceBasse, cfg.toleranceHaute), cfg.toleranceBasse, cfg.toleranceHaute) === "suspect");
       if (sus.length) w.push(`${nomEq} : tension${sus.length > 1 ? "s" : ""} de bloc impossible${sus.length > 1 ? "s" : ""} (${sus.map((e) => `${e.label} : ${e.fields.tension} V`).join(", ")}) — saisie à vérifier, non retenue${sus.length > 1 ? "s" : ""} dans le rapport`);
     }
     // P / S relevés incohérents avec U × I
@@ -10478,7 +10515,8 @@ function ElementsBatteriePanel({ eq, update, idPrefix }) {
   const nbAttendu = nbBranches && nbBlocs ? nbBranches * Math.ceil(nbBlocs / (cfg.saisieParGroupe ? Math.max(1, numOf(cfg.tailleGroupe) || 1) : 1)) : null;
 
   const valeurs = entries.map((e) => numOf(e.fields.tension)).filter((v) => v !== null);
-  const moyenne = moyenneReferenceBatterie(valeurs, cfg.toleranceBasse, cfg.toleranceHaute);
+  const refReleve = referenceReleveBatterie(eq, valeurs);
+  const moyenne = refReleve.ref;
   const nbDefectueux = entries.filter((e) => elementBatterieStatus(e.fields.tension, moyenne, cfg.toleranceBasse, cfg.toleranceHaute) === "bad").length;
 
   // Dictée : chaque tension prononcée remplit l'élément en cours puis passe au suivant
@@ -10549,7 +10587,9 @@ function ElementsBatteriePanel({ eq, update, idPrefix }) {
       </div>
 
       <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", marginBottom: 12, fontSize: 12.5 }}>
-        <span style={{ color: "#5B6B7D" }} title="Moyenne des éléments compris dans la tolérance (un élément défectueux n'est pas pris en compte) — seuils communs à toutes les branches">Moyenne{nbBranches > 1 ? " (toutes branches)" : ""} : <b style={{ color: "#1A1F26" }}>{moyenne ?? "—"} V</b></span>
+        <span style={{ color: "#5B6B7D" }} title={refReleve.base === "floating" ? "Tension de floating mesurée ÷ nombre de blocs par branche — indépendante des valeurs relevées" : "Moyenne des éléments compris dans la tolérance (un élément défectueux n'est pas pris en compte) — seuils communs à toutes les branches"}>{refReleve.base === "floating" ? "Référence (floating ÷ blocs)" : `Moyenne${nbBranches > 1 ? " (toutes branches)" : ""}`} : <b style={{ color: "#1A1F26" }}>{moyenne ?? "—"} V</b>{refReleve.base === "floating" ? ` (${refReleve.vF} V ÷ ${refReleve.nb})` : ""}</span>
+        {refReleve.incoherent && <span style={{ color: "#B5730A", flexBasis: "100%", fontSize: 11.5 }}>⚠ Floating {refReleve.incoherent.vF} V ÷ {refReleve.incoherent.nb} blocs = {refReleve.incoherent.refF} V : incohérent avec le relevé — nombre de blocs ou floating à vérifier ; référence calculée sur le relevé.</span>}
+        {refReleve.majoriteHors && <span style={{ color: "#B5730A", flexBasis: "100%", fontSize: 11.5 }}>⚠ Plus de la moitié des blocs hors tolérance : {refReleve.base === "floating" ? "relevé à vérifier." : "référence du relevé à vérifier — renseigner la tension de floating et le nombre de blocs par branche."}</span>}
         {nbAttendu !== null && (
           <span style={{ color: entries.length === nbAttendu ? "#0F8A5F" : "#B5730A" }}>
             {entries.length} / {nbAttendu} emplacement(s) attendu(s) ({nbBranches} branche(s) × {nbBlocs} bloc(s))
@@ -18798,7 +18838,8 @@ function analyserAnomaliesEquipement(eq, contexte) {
     const cfg = eq.controles.releve_config || { toleranceBasse: 3, toleranceHaute: 3 };
     const valeurs = elementsBatt.map((e) => numOf(e.fields.tension)).filter((v) => v !== null);
     if (valeurs.length) {
-      const moyenne = moyenneReferenceBatterie(valeurs, cfg.toleranceBasse, cfg.toleranceHaute);
+      const refRel = referenceReleveBatterie(eq, valeurs);
+      const moyenne = refRel.ref;
       const horsTol = elementsBatt.filter((e) => elementBatterieStatus(e.fields.tension, moyenne, cfg.toleranceBasse, cfg.toleranceHaute) === "bad");
       if (horsTol.length) {
         // Un constat par bloc défectueux (au plus 6, puis regroupés) : « 2 éléments défectueux dans le bloc n° 3 de la branche 1 ».
@@ -18814,7 +18855,7 @@ function analyserAnomaliesEquipement(eq, contexte) {
         const choix = cfg.preconisationRemplacement || PRECO_REMPLACEMENT_BATTERIE[0];
         const finDeVie = calcEcheancesUsureUPS(eq).some((l) => l.famille === "Batteries" && l.annee !== null && l.annee <= new Date().getFullYear());
         const mode = choix === PRECO_REMPLACEMENT_BATTERIE[2] ? "ensemble" : choix === PRECO_REMPLACEMENT_BATTERIE[1] ? "blocs" : finDeVie ? "ensemble" : "blocs";
-        ajouter(`${texte} — moyenne des blocs ${fr(Math.round(moyenne * 100) / 100)} V.`, 1, "batterie", horsTol.length > 3 ? `${horsTol.length} blocs` : horsTol.map((e) => libelleBlocBatterie(e.label)).join(", "));
+        ajouter(`${texte} — ${refRel.base === "floating" ? `référence ${fr(Math.round(moyenne * 100) / 100)} V par bloc (floating ÷ nombre de blocs)` : `moyenne des blocs ${fr(Math.round(moyenne * 100) / 100)} V`}.`, 1, "batterie", horsTol.length > 3 ? `${horsTol.length} blocs` : horsTol.map((e) => libelleBlocBatterie(e.label)).join(", "));
         constats[constats.length - 1].modeBatterie = mode;
         constats[constats.length - 1].nbBlocs = horsTol.length;
       }
@@ -28593,9 +28634,10 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
       const modeTitre = !cfg.mode || /floating/i.test(cfg.mode) ? "DE FLOATING" : `(${String(cfg.mode).toUpperCase()})`;
       // Seuils haut et bas COMMUNS à toutes les branches : calculés sur la moyenne de l'ensemble des éléments (comme à l'écran), pas branche par branche.
       const moyenneB0 = moyenneReferenceBatterie(entries.map((e) => numOf(e.fields.tension)).filter((v) => v !== null), cfg.toleranceBasse, cfg.toleranceHaute);
+      const refInfoB = referenceReleveBatterie(eq, entries.map((e) => numOf(e.fields.tension)).filter((v) => v !== null));
       // Valeurs de saisie impossibles (> 1,5 × la référence) : ni comptées, ni tracées, ni imprimées.
       const toutesValeurs = entries.map((e) => numOf(e.fields.tension)).filter((v) => v !== null && elementBatterieStatus(v, moyenneB0, cfg.toleranceBasse, cfg.toleranceHaute) !== "suspect");
-      const moyenneB = moyenneReferenceBatterie(toutesValeurs, cfg.toleranceBasse, cfg.toleranceHaute);
+      const moyenneB = refInfoB.ref;
       const bornesCommunes = toutesValeurs.length && moyenneB !== null ? { min: Math.min(...toutesValeurs, moyenneB * (1 - tb / 100)), max: Math.max(...toutesValeurs, moyenneB * (1 + th / 100)) } : null;
       groupes.forEach((groupe, indexGroupe) => {
         const sousTitre = [plusieursBranches ? groupe.label : "", eq.identification && eq.identification.repere].filter(Boolean).join(" · ");
@@ -28624,7 +28666,7 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
             new DOCX.TextRun({ text: compte + ".", bold: defaillants.length > 0, size: 17, color: defaillants.length ? "C0392B" : DOCX_DARK }),
           ] }));
         } else if (evalues.length) {
-          const legende = moyenneB !== null ? `Moyenne ${plusieursBranches ? "de l'ensemble des branches " : ""}${fr(moyenneB)} V  ·  tolérance −${tb} % / +${th} % (${fr(moyenneB * (1 - tb / 100))} – ${fr(moyenneB * (1 + th / 100))} V)  ·  ` : "";
+          const legende = moyenneB !== null ? `${refInfoB.base === "floating" ? libelleReferenceReleve(refInfoB, fr) : `Moyenne ${plusieursBranches ? "de l'ensemble des branches " : ""}${fr(moyenneB)} V`}  ·  tolérance −${tb} % / +${th} % (${fr(moyenneB * (1 - tb / 100))} – ${fr(moyenneB * (1 + th / 100))} V)  ·  ` : "";
           const compte = defaillants.length === 0
             ? `${evalues.length} élément(s) contrôlé(s) — tous conformes à la tolérance déclarée.`
             : `${evalues.length} élément(s) contrôlé(s) — ${defaillants.length} hors tolérance (détail ci-dessous).`;
@@ -28649,7 +28691,7 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
         const nbHors = entries.filter((e) => e.fields.tension && elementBatterieStatus(e.fields.tension, moyenneB, cfg.toleranceBasse, cfg.toleranceHaute) === "bad").length;
         elements.push(new DOCX.Paragraph({ spacing: { before: 60, after: 160 }, children: [
           new DOCX.TextRun({ text: "Synthèse toutes branches : ", bold: true, size: 17, color: DOCX_DARK }),
-          new DOCX.TextRun({ text: `${moyenneB !== null ? `moyenne ${fr(moyenneB)} V  ·  tolérance −${tb} % / +${th} % (${fr(moyenneB * (1 - tb / 100))} – ${fr(moyenneB * (1 + th / 100))} V)  ·  ` : ""}`, size: 16, color: "666666" }),
+          new DOCX.TextRun({ text: `${moyenneB !== null ? `${refInfoB.base === "floating" ? libelleReferenceReleve(refInfoB, fr).replace(/^R/, "r") : `moyenne ${fr(moyenneB)} V`}  ·  tolérance −${tb} % / +${th} % (${fr(moyenneB * (1 - tb / 100))} – ${fr(moyenneB * (1 + th / 100))} V)  ·  ` : ""}`, size: 16, color: "666666" }),
           new DOCX.TextRun({ text: nbHors ? `${toutesValeurs.length} élément(s) contrôlé(s), ${nbHors} hors tolérance.` : `${toutesValeurs.length} élément(s) contrôlé(s), tous conformes.`, bold: nbHors > 0, size: 17, color: nbHors ? "C0392B" : DOCX_DARK }),
         ] }));
       }
