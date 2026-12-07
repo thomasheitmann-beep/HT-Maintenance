@@ -2851,11 +2851,21 @@ function referenceReleveBatterie(eq, valeursBrutes) {
   const mbu = (eq && eq.controles && eq.controles.mesures_batterie_ups) || {};
   const dP = numOf(mbu.floating_demi_plus?.fields?.v), dM = numOf(mbu.floating_demi_moins?.fields?.v);
   const vF = configBatterie(eq) === "demi" && dP !== null && dM !== null ? dP + dM : numOf(mbu.tension_floating?.fields?.v);
-  if (!floating || !nb || nb <= 0 || !vF || !vals.length) return base;
+  if (!floating || !nb || nb <= 0 || !vF || !vals.length || releveParBranche(eq)) return base; // relevé par branche : comparaison des branches entre elles
   const refF = Math.round((vF / nb) * 1000) / 1000;
   const moyBrute = vals.reduce((a, b) => a + b, 0) / vals.length;
   if (Math.abs(refF - moyBrute) / moyBrute > 0.05) return { ...base, incoherent: { refF, vF, nb } };
   return { ref: refF, base: "floating", vF, nb, vals, majoriteHors: vals.length >= 4 && nbHors(refF) > vals.length / 2 };
+}
+// Relevé saisi par branche (une tension par branche, ≈ nombre de blocs × tension du bloc) et non bloc par bloc :
+// valeur médiane supérieure à 3 × la tension nominale d'un bloc.
+function releveParBranche(eq) {
+  const ents = (eq && eq.controles && eq.controles.elements_dynamique) || [];
+  const vals = ents.map((e) => numOf(e.fields && e.fields.tension)).filter((v) => v !== null).sort((a, b) => a - b);
+  if (!vals.length) return false;
+  const c = (eq.controles.batterie_id && eq.controles.batterie_id.batterie_caracteristiques && eq.controles.batterie_id.batterie_caracteristiques.fields) || {};
+  const ub = numOf(c.tensionNominale) || 12;
+  return vals[Math.floor(vals.length / 2)] > 3 * ub;
 }
 // Libellé de la référence (écran et rapport).
 function libelleReferenceReleve(r, fr) {
@@ -11206,12 +11216,19 @@ function analyseOnduleur(eq, allSites, rapportDate) {
   // 10-11. Essai d'autonomie : état de santé et autonomie à la charge du jour
   const ed = c.essai_decharge || {};
   const dMes = numOf(ed.duree_decharge?.fields?.duree);
+  // Essai arrêté avant la fin de décharge (tension d'arrêt — ou, à défaut, tension de décharge relevée — nettement au-dessus du
+  // seuil de fin de décharge) : la durée mesurée n'est qu'un minimum, pas l'autonomie de la batterie.
+  let thD = null; try { thD = calcTensionsBatterieTheoriques(eq); } catch (e) { thD = null; }
+  const vFinEssai = numOf(ed.tension_arret?.fields?.v) ?? numOf(ed.decharge_puissance_constante?.fields?.tension);
+  const essaiPartiel = !!(dMes && thD && thD.finDecharge && vFinEssai !== null && vFinEssai > thD.finDecharge * 1.03);
   const pctEssai0 = numOf(ed.charge_essai?.fields?.pct) ?? (numOf(ed.charge_essai?.fields?.kw) && kwN ? (numOf(ed.charge_essai.fields.kw) / kwN) * 100 : null);
   const annoncee = numOf(id.autonomieAnnoncee);
   let dRef = numOf(ed.autonomie_reference?.fields?.minutes), refEstimee = false;
   // Sans référence saisie : autonomie annoncée à pleine charge, ramenée à la charge de l'essai (ordre de grandeur).
   if (!dRef && annoncee && pctEssai0 && pctEssai0 > 5) { dRef = annoncee * Math.pow(100 / pctEssai0, 1.15); refEstimee = true; }
-  if (dMes && dRef) {
+  if (dMes && dRef && essaiPartiel && dMes < dRef) {
+    out.push({ section: "essai_decharge", niveau: 0, texte: `Essai arrêté à ${v2(dMes, 0)} min (${v2(vFinEssai, 0)} V, au-dessus du seuil de fin de décharge de ${v2(thD.finDecharge, 1)} V) : état de santé non évaluable sur cet essai (${v2(dRef, 0)} min ${refEstimee ? "attendues" : "de référence"}).` });
+  } else if (dMes && dRef) {
     const soh = (dMes / dRef) * 100;
     if (soh < 80) {
       const phrase = `Essai d'autonomie : ${v2(dMes, 0)} min pour ${v2(dRef, 0)} min ${refEstimee ? `attendues (d'après l'autonomie annoncée de ${v2(annoncee, 0)} min à pleine charge)` : "de référence à charge équivalente"}, soit un état de santé d'environ ${Math.round(soh)} % — sous le seuil de remplacement de 80 % (IEEE 1188 / IEEE 450).`;
@@ -11238,14 +11255,14 @@ function analyseOnduleur(eq, allSites, rapportDate) {
       const attendu = autonomieDepuisW(bw, wEssai);
       if (dMes && !attendu) {
         // Essai à faible puissance par élément : l'autonomie doit au moins dépasser nettement la durée de référence.
-        if (dMes < bw.t) {
+        if (dMes < bw.t && !essaiPartiel) {
           const phrase = `Essai d'autonomie : ${v2(dMes, 0)} min à seulement ≈ ${v2(wEssai, 0)} W/élt, alors que le constructeur donne ${ref} : autonomie très inférieure à l'attendu, vieillissement de la batterie probable.`;
           out.push({ section: "essai_decharge", niveau: 1, texte: phrase, constat: { phrase, rang: 1, categorie: "batterie_capacite", sujet: "batterie" } });
         } else out.push({ section: "essai_decharge", niveau: 0, texte: `Essai d'autonomie à ≈ ${v2(wEssai, 0)} W/élt (${ref} donnés par le constructeur) : ${v2(dMes, 0)} min, cohérent avec une sollicitation faible.` });
       } else if (dMes) {
         const ratio = (dMes / attendu) * 100;
         const audela = wEssai > bw.w ? ` (au-delà de la valeur constructeur : autonomie attendue inférieure à ${v2(bw.t, 0)} min)` : "";
-        if (ratio < 80) {
+        if (ratio < 80 && !essaiPartiel) {
           const phrase = `Essai d'autonomie : ${v2(dMes, 0)} min à ≈ ${v2(wEssai, 0)} W/élt${audela}, pour ≈ ${v2(attendu, 0)} min attendues d'après la valeur constructeur (${ref}), soit ≈ ${Math.round(ratio)} % : vieillissement de la batterie probable.`;
           out.push({ section: "essai_decharge", niveau: 1, texte: phrase, constat: { phrase, rang: 1, categorie: "batterie_capacite", sujet: "batterie" } });
         } else out.push({ section: "essai_decharge", niveau: 0, texte: `Essai d'autonomie à ≈ ${v2(wEssai, 0)} W/élt${audela} : ${v2(dMes, 0)} min pour ≈ ${v2(attendu, 0)} min attendues d'après la valeur constructeur (${ref}), soit ≈ ${Math.round(ratio)} %.` });
@@ -11253,7 +11270,9 @@ function analyseOnduleur(eq, allSites, rapportDate) {
     }
   }
   const pctEssai = numOf(ed.charge_essai?.fields?.pct) ?? (numOf(ed.charge_essai?.fields?.kw) && kwN ? (numOf(ed.charge_essai.fields.kw) / kwN) * 100 : null);
-  if (dMes && pctEssai && charge !== null && charge >= 5) {
+  if (essaiPartiel) {
+    out.push({ section: "essai_decharge", niveau: 0, texte: `Essai arrêté à ${v2(dMes, 0)} min à ${v2(vFinEssai, 0)} V, au-dessus du seuil de fin de décharge (${v2(thD.finDecharge, 1)} V) : l'autonomie est supérieure à ${v2(dMes, 0)} min${pctEssai ? ` à ${Math.round(pctEssai)} % de charge` : ""} — durée totale non mesurée.` });
+  } else if (dMes && pctEssai && charge !== null && charge >= 5) {
     const est = Math.min(dMes * Math.pow(pctEssai / charge, 1.15), dMes * 4);
     out.push({ section: "essai_decharge", niveau: 0, texte: `Autonomie estimée à la charge relevée ce jour (≈ ${Math.round(charge)} %) : ≈ ${v2(est, 0)} min (ordre de grandeur, d'après l'essai réalisé à ${Math.round(pctEssai)} % de charge).` });
   }
@@ -18844,6 +18863,14 @@ function analyserAnomaliesEquipement(eq, contexte) {
       if (!v) return;
       if (eq.type === "Disjoncteur BT" && sec.key === "tests_disjoncteur" && essaiHorsLimites[item.key]) return; // phrase détaillée ci-dessous
       const info = detailAnomalieItem(item, v);
+      // Mesures de réseau (normal, secours, utilisation, onduleur…) : le constat nomme le réseau et donne le déséquilibre s'il dépasse son repère.
+      const sectionMesures = /^mesures_/.test(sec.key) && /^Mesures\s*[—-]\s*/.test(sec.title || "");
+      const libelleConstat = sectionMesures ? `${String(sec.title).replace(/^Mesures\s*[—-]\s*/, "")} — ${String(item.label).charAt(0).toLowerCase() + String(item.label).slice(1)}` : item.label;
+      if (sectionMesures) {
+        const fD = (item.fields || []).find((d) => d.key === "desequilibre" && d.compute), fS = (item.fields || []).find((d) => d.key === "tol_max" && d.compute && d.unitFrom === "desequilibre");
+        const dq = fD ? numOf(fD.compute(v.fields || {})) : null, sq = fS ? numOf(fS.compute(v.fields || {})) : null;
+        if (dq !== null && sq !== null && dq > sq && !info.avertissements.some((a) => /déséquilibre/i.test(a))) info.avertissements.push(`déséquilibre ${String(dq).replace(".", ",")} % (repère ${String(sq).replace(".", ",")} %)`);
+      }
       const estRapportParPhase = sec.key === "rapport_transformation" && item.key === "rapport_par_phase";
       const estRapportParPhase2 = sec.key === "rapport_transformation" && item.key === "rapport_par_phase_secondaire2";
       const mesures = estRapportParPhase ? [...info.mesures, ...transfoMesures] : estRapportParPhase2 ? [...info.mesures, ...transfoMesures2] : info.mesures;
@@ -18854,7 +18881,7 @@ function analyserAnomaliesEquipement(eq, contexte) {
         if (categorie === "etat" && info.avertissements.some((a) => /durée de vie/i.test(a))) categorie = "usure";
         const rang = aEtat ? RANK_OF[v.etat] : 1;
         if (actionCorrective(v.action)) categorie = "corrige"; // défaut traité sur place : pas de préconisation
-        ajouter(phraseConstatItem({ label: item.label, etat: v.etat, mesures, avertissements: info.avertissements, action: v.action }), rang, categorie, item.label);
+        ajouter(phraseConstatItem({ label: libelleConstat, etat: v.etat, mesures, avertissements: info.avertissements, action: v.action }), rang, categorie, libelleConstat);
       }
     });
     (eq.controles[sec.key + "__custom"] || []).forEach((c) => {
@@ -18873,7 +18900,13 @@ function analyserAnomaliesEquipement(eq, contexte) {
       const refRel = referenceReleveBatterie(eq, valeurs);
       const moyenne = refRel.ref;
       const horsTol = elementsBatt.filter((e) => elementBatterieStatus(e.fields.tension, moyenne, cfg.toleranceBasse, cfg.toleranceHaute) === "bad");
-      if (horsTol.length) {
+      if (horsTol.length && releveParBranche(eq)) {
+        // Relevé par branche : une branche s'écarte des autres (bloc défectueux ou branche déséquilibrée), sans désigner de bloc.
+        const fr = (v) => String(v).replace(".", ",");
+        const nomBr = (e, i) => ((/^Branche \d+/.exec(e.label || "") || [])[0] || `Branche ${i + 1}`);
+        const det = horsTol.map((e) => `${nomBr(e, elementsBatt.indexOf(e))} ${fr(e.fields.tension)} V`).join(" ; ");
+        ajouter(`Batterie : tension de branche hors tolérance — ${det} — moyenne des branches ${fr(Math.round(moyenne * 100) / 100)} V : relevé bloc par bloc à faire sur ${horsTol.length > 1 ? "ces branches" : "cette branche"}.`, 1, "batterie", horsTol.length > 1 ? `${horsTol.length} branches` : nomBr(horsTol[0], elementsBatt.indexOf(horsTol[0])));
+      } else if (horsTol.length) {
         // Un constat par bloc défectueux (au plus 6, puis regroupés) : « 2 éléments défectueux dans le bloc n° 3 de la branche 1 ».
         const fr = (v) => String(v).replace(".", ",");
         const phraseBloc = (e) => {
@@ -28122,16 +28155,17 @@ function docxPhotosCoteACote(photos, maxLargeur, maxHauteur) {
 
 // Photos tension/courant par phase (L1/L2/L3) posées côte à côte dans un tableau 3 colonnes plutôt
 // qu'empilées verticalement — même contenu, mais beaucoup moins de hauteur de page consommée.
-// Chaque photo au format portrait (plus haute que large), plus adapté à ce type de cliché.
+// Chaque photo garde ses proportions d'origine (portrait ou paysage), dans la largeur de sa colonne.
 function docxPhotosParPhase(prefixeLabel, photosParPhase) {
-  const largeur = 155, hauteur = 200;
+  const largeurMax = 205, hauteurMax = 230;
   const cellules = ["l1", "l2", "l3"].map((ph, i) => {
     const files = (photosParPhase && photosParPhase[ph]) || [];
     const contenu = [
       new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { after: 40 }, children: [new DOCX.TextRun({ text: `${prefixeLabel} — L${i + 1}`, bold: true, size: 15, color: "666666" })] }),
     ];
     files.forEach((p) => {
-      const img = docxImage(p.dataUrl, largeur, hauteur);
+      const { w, h } = dimensionsAdaptees(p, largeurMax, hauteurMax);
+      const img = docxImage(p.dataUrl, w, h);
       if (img) contenu.push(new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { after: 30 }, children: [img] }));
     });
     return new DOCX.TableCell({
@@ -28665,6 +28699,26 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
       const tb = numOf(cfg.toleranceBasse) ?? 3, th = numOf(cfg.toleranceHaute) ?? 3;
       const fr = (v) => String(Math.round(v * 100) / 100).replace(".", ",");
       const modeTitre = !cfg.mode || /floating/i.test(cfg.mode) ? "DE FLOATING" : `(${String(cfg.mode).toUpperCase()})`;
+      // Relevé saisi par branche (≈ 48 × 12 V) : une tension par branche, comparée aux autres branches — pas de blocs.
+      if (releveParBranche(eq)) {
+        const valsB = entries.map((e) => numOf(e.fields.tension)).filter((v) => v !== null);
+        const refB = moyenneReferenceBatterie(valsB, cfg.toleranceBasse, cfg.toleranceHaute);
+        const ents2 = entries.map((e, i) => ({ ...e, label: (/^Branche \d+/.exec(e.label || "") || [])[0] || `Branche ${i + 1}` }));
+        const graphB = genererGraphiqueElementsBatterie(ents2, refB, cfg.toleranceBasse, cfg.toleranceHaute, `TENSION PAR BRANCHE (V)${eq.identification && eq.identification.repere ? " · " + eq.identification.repere : ""}`.toUpperCase(), null);
+        const imgB = graphB ? docxImage(graphB.dataUrl, graphB.largeur, graphB.hauteur) : null;
+        const horsB = ents2.filter((e) => elementBatterieStatus(e.fields.tension, refB, cfg.toleranceBasse, cfg.toleranceHaute) === "bad");
+        const blocB = [docxHeading(sec.title, 480, 140)];
+        if (imgB) blocB.push(new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { before: 140, after: 60 }, children: [imgB] }));
+        blocB.push(new DOCX.Paragraph({ spacing: { after: horsB.length ? 60 : 160 }, children: [
+          new DOCX.TextRun({ text: `Tension par branche — ${ents2.filter((e) => numOf(e.fields.tension) !== null).map((e) => `${e.label} : ${fr(numOf(e.fields.tension))} V`).join("  ·  ")}${refB !== null ? `  ·  moyenne ${fr(refB)} V, tolérance −${tb} % / +${th} % (${fr(refB * (1 - tb / 100))} – ${fr(refB * (1 + th / 100))} V)` : ""}  ·  `, size: 16, color: "666666" }),
+          new DOCX.TextRun({ text: horsB.length ? `${horsB.length} branche${horsB.length > 1 ? "s" : ""} hors tolérance.` : "branches homogènes.", bold: horsB.length > 0, size: 17, color: horsB.length ? "C0392B" : DOCX_DARK }),
+        ] }));
+        elements.push(docxBlocInsecable(blocB));
+        if (horsB.length) { const t3 = docxControlTable(horsB.map((e) => [e.label, `${e.fields.tension} V`, "", "Dégradé"])); if (t3) elements.push(t3); }
+        elements.push(docxNormeNote("Relevé par branche : il compare les branches entre elles ; un écart se recherche ensuite bloc par bloc."));
+        elements.push(docxSpacer());
+        return;
+      }
       // Seuils haut et bas COMMUNS à toutes les branches : calculés sur la moyenne de l'ensemble des éléments (comme à l'écran), pas branche par branche.
       const moyenneB0 = moyenneReferenceBatterie(entries.map((e) => numOf(e.fields.tension)).filter((v) => v !== null), cfg.toleranceBasse, cfg.toleranceHaute);
       const refInfoB = referenceReleveBatterie(eq, entries.map((e) => numOf(e.fields.tension)).filter((v) => v !== null));
@@ -29337,7 +29391,8 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
     if (f.isPdf) {
       elements.push(new DOCX.Paragraph({ spacing: { after: 40 }, children: [new DOCX.TextRun({ text: "Pièce jointe (PDF) : " + (f.name || "document.pdf"), size: 16, color: DOCX_BLUE, italics: true })] }));
     } else {
-      const img = docxImage(f.dataUrl, 200, 150);
+      const { w, h } = dimensionsAdaptees(f, 400, 520); // proportions d'origine (page de rapport photographiée en portrait, capture en paysage)
+      const img = docxImage(f.dataUrl, w, h);
       if (img) elements.push(new DOCX.Paragraph({ spacing: { after: 40 }, children: [img] }));
     }
   });
