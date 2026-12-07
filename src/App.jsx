@@ -6821,6 +6821,17 @@ function SiteNomAutocomplete({ nomValue, onChangeNom, onChangeClient, onChangeAd
 const afficheVirgule = (v) => (v === null || v === undefined ? "" : String(v).replace(".", ","));
 const taillePoliceCase = (txt) => (String(txt || "").length > 4 ? 13 : 15);
 const normDecimal = (t) => String(t ?? "").replace(/,/g, ".").replace(/[^0-9.\-]/g, "");
+// Clavier d'un champ saisi au doigt : « numeric » (pavé 0-9 : années, nombres, quantités, durées de vie, modules),
+// « decimal » (pavé avec virgule : champs numériques sans unité — Qn, puissance, calibre…), null (texte : repère, marque, référence…).
+const RE_CHAMP_ENTIER_CLE = /^(annee|nombre|nb[A-Z_]|nb$|quantite|qte|dureeVie|modules?(EnService|Reserve|Total)?$|nbModules)/i;
+const RE_CHAMP_ENTIER_LIBELLE = /^(année|nombre|nb\b|quantité|qté|durée de vie|modules (en service|de réserve))/i;
+function clavierChamp(cle, libelle, numerique) {
+  if (RE_CHAMP_ENTIER_CLE.test(String(cle || "")) || RE_CHAMP_ENTIER_LIBELLE.test(String(libelle || "").trim())) return "numeric";
+  // Valeur numérique repérée par son unité dans l'intitulé (« Puissance (kVA) », « Qn (kVAR) », « Calibre (A) »…) ou par son nom.
+  if (/\((kVA|KVA|kVAR|kvar|kW|W|A|kA|V|kV|Ah|Hz|%|mm²|mm|m|kg|Nm|mΩ|Ω|µF|ms|s|min|h|°C)\)\s*$/.test(String(libelle || "").trim())
+    || /^(puissance|qn$|calibre|ucc$|capacite|frequence|tension(Nominale|Entree|Sortie|Bloc|Primaire|Secondaire)$|courantNominal|courantAssigne|intensiteNominale|in$|un$|sn$|icc|ik|icw|ipk|ina$)/i.test(String(cle || ""))) return "decimal";
+  return numerique ? "decimal" : null;
+}
 const propsDecimal = (onChange, entier = false) => ({
   type: "text", inputMode: entier ? "numeric" : "decimal", autoComplete: "off", autoCorrect: "off", spellCheck: false,
   onChange: (e) => { const v = normDecimal(e.target.value); if (v !== e.target.value) e.target.value = v; if (onChange) onChange(e); },
@@ -6935,7 +6946,8 @@ function ChoixLocalEquipement({ eq, locaux, update, listId }) {
     </>
   );
 }
-function Combo({ value, onChange, options, listId, style, placeholder, numeric, onBlur, multiline = false, className, dictee = false, abrege = null }) {
+function Combo({ value, onChange, options, listId, style, placeholder, numeric, onBlur, multiline = false, className, dictee = false, abrege = null, clavier = null }) {
+  const modeClavier = clavier || (numeric ? "decimal" : null); // pavé numérique (iPhone / iPad) plutôt que le clavier complet
   const [open, setOpenBrut] = useState(false);
   const [aDroite, setADroite] = useState(false);
   const ref = useRef(null);
@@ -6961,7 +6973,7 @@ function Combo({ value, onChange, options, listId, style, placeholder, numeric, 
   const filtered = (value && !options.includes(value)) ? options.filter((o) => String(o).toLowerCase().includes(String(value).toLowerCase())) : options;
   return (
     <div ref={ref} className={className} style={{ position: "relative", width: (style && style.width) || "100%" }}>
-      {multiline && !numeric ? (
+      {multiline && !modeClavier ? (
         <AutoTextArea
           value={value}
           onChange={onChange}
@@ -6974,17 +6986,18 @@ function Combo({ value, onChange, options, listId, style, placeholder, numeric, 
       <input
         data-combo="1"
         autoCorrect="off" spellCheck={false}
-        type={numeric ? "number" : "text"}
-        step={numeric ? "any" : undefined}
+        type="text"
+        inputMode={modeClavier || undefined}
+        pattern={modeClavier === "numeric" ? "[0-9]*" : undefined}
         value={!open && abrege && value ? abrege(value) : value ?? ""}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => onChange(modeClavier ? normDecimal(e.target.value) : e.target.value)}
         onFocus={() => setOpen(true)}
         onBlur={() => { setTimeout(() => setOpen(false), 120); if (onBlur) onBlur(); }}
         placeholder={placeholder}
         style={{ ...inputStyle, ...(style || {}), width: "100%" }}
       />
       )}
-      {dictee && multiline && !numeric && <BoutonDicteeTexte valeur={value} onChange={onChange} />}
+      {dictee && multiline && !modeClavier && <BoutonDicteeTexte valeur={value} onChange={onChange} />}
       {open && filtered.length > 0 && (
         <div style={{
           // Largeur du contenu (au moins celle de la case, au plus 280 px / 90 % de l'écran) : plus de mots coupés lettre par lettre dans une case étroite.
@@ -8353,6 +8366,24 @@ function BlocSectionSaisie({ eq, sec, children }) {
         </div>
       )}
       <ContexteRepliSection.Provider value={ctx}>{children}</ContexteRepliSection.Provider>
+      {/* Repli en bas de zone : évite de remonter au titre une fois la saisie finie ; la page se cale ensuite sur la bande repliée. */}
+      {(() => {
+        const fini = av.total > 0 && av.n === av.total;
+        const replierBas = () => {
+          changer(true);
+          requestAnimationFrame(() => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); });
+        };
+        return (
+          <div role="button" tabIndex={0} onClick={replierBas} onKeyDown={(e) => { if (e.key === "Enter") replierBas(); }} title="Replier cette zone"
+            style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 6, marginBottom: 14, padding: "8px 14px", borderRadius: 10, border: "1px dashed #C9D2DC", background: "#F7F9FB", cursor: "pointer" }}>
+            <span style={{ fontSize: 11, fontWeight: 700, color: "#5B6B7D", letterSpacing: 0.6, textTransform: "uppercase", fontFamily: "'Rajdhani', 'Inter', sans-serif" }}>
+              {sec.title}
+              {av.total > 0 && <span style={{ marginLeft: 8, textTransform: "none", letterSpacing: 0, fontFamily: "'Inter', system-ui, sans-serif", color: fini ? "#0F6B3F" : "#0A5DA8", fontWeight: 800 }}>{fini ? "✓ complet" : `· ${av.n}/${av.total} — ${av.total - av.n} à compléter`}</span>}
+            </span>
+            <span style={{ fontSize: 11.5, fontWeight: 600, color: "#5B6B7D", whiteSpace: "nowrap" }}>Replier ▴</span>
+          </div>
+        );
+      })()}
     </div>
   );
 }
@@ -8981,7 +9012,7 @@ function ControlRow({ item, value, onChange, idPrefix, toleranceOverride, valeur
       return <div style={{ height: 40, borderRadius: 8, background: "#EEF4FB", color: "#0A5DA8", fontWeight: 700, fontSize: 13.5, display: "flex", alignItems: "center", justifyContent: "center" }}>{v === "" ? "—" : String(v).replace(".", ",")}</div>;
     }
     if (f.options) {
-      return <Combo abrege={abregeValeurGrille} value={fields[f.key]} onChange={(v) => setField(f.key, v)} options={typeof f.options === "function" ? f.options(fields) || [] : f.options} listId={`${idPrefix}-${item.key}-${f.key}`} style={{ width: "100%", height: 40, padding: "0 2px", fontSize: 13, fontWeight: 600, textAlign: "center", background: "#fff", border: "1.5px solid #CBD3DC" }} />;
+      return <Combo abrege={abregeValeurGrille} clavier={clavierChamp(f.key, f.label, !!f.unit)} value={fields[f.key]} onChange={(v) => setField(f.key, v)} options={typeof f.options === "function" ? f.options(fields) || [] : f.options} listId={`${idPrefix}-${item.key}-${f.key}`} style={{ width: "100%", height: 40, padding: "0 2px", fontSize: 13, fontWeight: 600, textAlign: "center", background: "#fff", border: "1.5px solid #CBD3DC" }} />;
     }
     if (f.unit || MESURE_KEYS.includes(f.key) || fieldValidState(f.key)) {
       return <NumberWithUnit pleineLargeur value={fields[f.key]} unit={f.unit ? (fields[f.key + "Unite"] || f.unit) : ""} baseUnit={f.unit || undefined} onValueChange={(v) => setField(f.key, v)} onUnitChange={() => {}} validState={fieldValidState(f.key)} />;
@@ -9064,6 +9095,7 @@ function ControlRow({ item, value, onChange, idPrefix, toleranceOverride, valeur
                   onChange={(v) => setField(f.key, v)}
                   options={typeof f.options === "function" ? f.options(fields) || [] : f.options}
                   listId={`${idPrefix}-${item.key}-${f.key}`}
+                  clavier={clavierChamp(f.key, f.label, !!f.unit)}
                   style={{ width: 130, padding: "5px 7px", fontSize: 12 }}
                 />
                 {f.unit && <span>{f.unit}</span>}
@@ -9162,9 +9194,9 @@ function ControlRow({ item, value, onChange, idPrefix, toleranceOverride, valeur
                   />
                 ) : (
                   <input
-                    type="text"
+                    {...(clavierChamp(f.key, f.label) ? propsDecimal(null, true) : { type: "text" })}
                     value={fields[f.key] ?? ""}
-                    onChange={(e) => setField(f.key, e.target.value)}
+                    onChange={(e) => setField(f.key, clavierChamp(f.key, f.label) ? normDecimal(e.target.value) : e.target.value)}
                     style={{ ...inputStyle, width: 70, padding: "5px 7px", fontSize: 12 }}
                   />
                 )}
@@ -10108,7 +10140,7 @@ function MiniInput({ label, unit, value, onChange, width, validState, type = "nu
   const bg = validState === "ok" ? "#F0FBF6" : validState === "warn" ? "#FDF6EC" : validState === "bad" ? "#FDF1F0" : inputStyle.background;
   return (
     <MiniField label={label} unit={unit}>
-      {multiline ? <AutoTextArea value={value} onChange={onChange} style={{ width: width || 70, padding: "5px 7px", fontSize: 12 }} /> : <input {...(type === "number" ? propsDecimal(null) : { type })} enterKeyHint="next" value={value ?? ""} placeholder={placeholder} onChange={(e) => onChange(type === "number" ? normDecimal(e.target.value) : e.target.value)} style={{ ...inputStyle, width: width || 70, padding: "5px 7px", fontSize: 12, border: `1.5px solid ${borderColor}`, background: bg }} />}
+      {multiline ? <AutoTextArea value={value} onChange={onChange} style={{ width: width || 70, padding: "5px 7px", fontSize: 12 }} /> : <input {...(type === "number" ? propsDecimal(null, clavierChamp("", label) === "numeric") : clavierChamp("", label) === "numeric" ? propsDecimal(null, true) : { type })} enterKeyHint="next" value={value ?? ""} placeholder={placeholder} onChange={(e) => onChange(type === "number" ? normDecimal(e.target.value) : e.target.value)} style={{ ...inputStyle, width: width || 70, padding: "5px 7px", fontSize: 12, border: `1.5px solid ${borderColor}`, background: bg }} />}
     </MiniField>
   );
 }
@@ -12917,7 +12949,7 @@ function FormulaireRemplacement({ pieces, initial, onValider, onAnnuler, avecDat
           </select>
         </label>
         {avecDate && <label style={lab}>Date du remplacement<input type="date" value={r.date} onChange={(e) => set("date", e.target.value)} style={inp} /></label>}
-        <label style={lab}>Quantité remplacée{piece?.quantite ? ` (sur ${piece.quantite})` : ""}<input value={r.quantite} onChange={(e) => set("quantite", e.target.value)} placeholder={piece?.quantite ? `${piece.quantite} = toutes` : ""} style={{ ...inp, width: 110 }} /></label>
+        <label style={lab}>Quantité remplacée{piece?.quantite ? ` (sur ${piece.quantite})` : ""}<input {...propsDecimal(null, true)} value={r.quantite} onChange={(e) => set("quantite", normDecimal(e.target.value))} placeholder={piece?.quantite ? `${piece.quantite} = toutes` : ""} style={{ ...inp, width: 110 }} /></label>
         <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "#1A1F26", fontWeight: 600, paddingBottom: 6 }}>
           <input type="checkbox" checked={r.identique} onChange={(e) => set("identique", e.target.checked)} /> Référence identique{piece && (piece.marque || piece.reference) ? ` (${[piece.marque, piece.reference].filter(Boolean).join(" ")})` : ""}
         </label>
@@ -19988,10 +20020,11 @@ const EquipementCard = React.memo(function EquipementCard({ eq, update, remove, 
                         onChange={(v) => setIdentification(f.key, v)}
                         options={optsAvecBibliotheque}
                         listId={`${eq.id}-ident-${f.key}`}
+                        clavier={clavierChamp(f.key, f.label, f.numeric)}
                         onBlur={() => apprendreCaracteristique && apprendreCaracteristique(eq.type, f.key, eq.identification[f.key])}
                       />
-                    ) : f.numeric ? (
-                      <TextInput type="number" step="any" value={eq.identification[f.key] || ""} onChange={(e) => setIdentification(f.key, e.target.value)} />
+                    ) : f.numeric || clavierChamp(f.key, f.label) ? (
+                      <TextInput type="number" step={clavierChamp(f.key, f.label, true) === "numeric" ? "1" : "any"} value={eq.identification[f.key] || ""} onChange={(e) => setIdentification(f.key, e.target.value)} />
                     ) : (
                       <TextInput value={eq.identification[f.key] || ""} onChange={(e) => setIdentification(f.key, e.target.value)} />
                     )}
