@@ -2193,7 +2193,8 @@ const texteCalculTempsManoeuvre = (f) => {
   const res = t0 !== null ? ["l1", "l2", "l3"].map((p, i) => (e[i] === null ? null : `L${i + 1} ${fmtMs(t0 + e[i])}`)).filter(Boolean).join(" · ") + " ms" : "";
   return `${t0 !== null ? `t₀ ${fmtMs(t0)} ms + écarts ` : "Écarts entre pôles "}${ecarts} ms${d !== null ? ` (fermeture définitive +${fmtMs(d)} ms, rebonds)` : ""}${res ? ` → ${res}` : t0 === null ? " — t₀ non mesuré : synchronisme seul" : ""}.`;
 };
-const champsTempsManoeuvre = (fermeture = false) => [
+const champsTempsManoeuvre = (fermeture = false) => champsTempsManoeuvreBase(fermeture).map((d) => (d.unit === "ms" ? { ...d, uniteFixe: true } : d)); // tout en ms, sans choix d'échelle
+const champsTempsManoeuvreBase = (fermeture = false) => [
   { ...F("t0", fermeture ? "t₀ — ordre de fermeture → premier pôle" : "t₀ — ordre (ou coupure de la bobine à manque) → premier pôle", "ms"), horsRapport: true },
   { ...F("ecart_l1", "Écart L1", "ms"), horsRapport: true }, { ...F("ecart_l2", "Écart L2", "ms"), horsRapport: true }, { ...F("ecart_l3", "Écart L3", "ms"), horsRapport: true },
   ...(fermeture ? [{ ...F("definitif", "Fermeture définitive après rebonds (écart, facultatif)", "ms"), horsRapport: true }] : []),
@@ -5709,6 +5710,11 @@ function repairEquipementControles(eq) {
     ["temps_ouverture", "temps_fermeture"].forEach((ik) => {
       const v = controles[sk] && controles[sk][ik];
       const f = v && v.fields;
+      if (f && Object.keys(f).some((k) => /Unite$/.test(k) && f[k] && f[k] !== "ms")) {
+        const nu = { ...f }; Object.keys(nu).forEach((k) => { if (/Unite$/.test(k) && nu[k]) nu[k] = "ms"; });
+        controles[sk] = { ...controles[sk], [ik]: { ...v, fields: nu } };
+        return;
+      }
       if (!f || f.t0 !== undefined || f.ecart_l1 !== undefined) return;
       const ls = ["l1", "l2", "l3"].map((p) => numOf(f[p]));
       const ok = ls.filter((x) => x !== null);
@@ -7076,8 +7082,8 @@ function Combo({ value, onChange, options, listId, style, placeholder, numeric, 
 
 // Valeur numérique + unité : si l'unité appartient à une famille (V/A/Ω/VA), un sélecteur
 // permet de changer d'échelle (mV/V/kV…) ; sinon l'unité reste affichée telle quelle.
-function NumberWithUnit({ value, unit, onValueChange, onUnitChange, width, fontSize, validState, baseUnit, pleineLargeur = false }) {
-  const family = unitFamilyFor(unit);
+function NumberWithUnit({ value, unit, onValueChange, onUnitChange, width, fontSize, validState, baseUnit, pleineLargeur = false, uniteFixe = false }) {
+  const family = uniteFixe ? null : unitFamilyFor(unit);
   // Brouillon pendant la saisie (évite qu'une conversion ne réécrive « 0, » en « 0 ») ; hors saisie,
   // la valeur enregistrée (unité de base) est affichée dans l'unité choisie.
   const [brouillon, setBrouillon] = useState(null);
@@ -8613,6 +8619,7 @@ function BoutonDicteeTexte({ valeur, onChange }) {
 function incoherencesGroupesPhases(groupes, fields, entetes = ["L1", "L2", "L3"]) {
   const out = [];
   groupes.forEach((g) => {
+    if (/^ecart_/.test(g.cle)) return; // écarts entre pôles : 0 pour le premier pôle, rien d'anormal
     const cells = g.cellules.map((f, i) => (f && !f.compute ? { i, v: numOf(fields[f.key]) } : null)).filter((x) => x && x.v !== null);
     if (cells.length < 2) return;
     const tri = cells.map((c) => c.v).sort((a, b) => a - b);
@@ -9087,7 +9094,7 @@ function ControlRow({ item, value, onChange, idPrefix, toleranceOverride, valeur
   const uniteGrille = (g) => {
     const f = g.unite;
     const fam = unitFamilyFor(f.unit);
-    if (fam && !f.compute) {
+    if (fam && !f.compute && !f.uniteFixe) {
       return (
         <select value={fields[f.key + "Unite"] || f.unit} onChange={(e) => setUniteGroupe(f, e.target.value)} style={{ ...inputStyle, height: 40, padding: "0 4px", fontSize: 12, background: "#F4F6F8", textAlign: "center" }}>
           {fam.map((u) => <option key={u} value={u}>{u}</option>)}
@@ -9235,6 +9242,7 @@ function ControlRow({ item, value, onChange, idPrefix, toleranceOverride, valeur
                   <span title="Calculé à partir des écarts" style={{ minWidth: 70, padding: "5px 8px", borderRadius: 6, background: "#EEF4FB", color: "#0A5DA8", fontWeight: 700, fontSize: 12 }}>{String(fields[f.key] ?? "").trim() === "" ? "—" : (() => { const uA = (f.unit && fields[f.key + "Unite"]) || f.unit || ""; const vA = f.unit && uA !== f.unit ? depuisUniteBase(fields[f.key], f.unit, uA) : fields[f.key]; return `${String(Math.round(numOf(vA) * 1000) / 1000).replace(".", ",")} ${uA}`.trim(); })()}</span>
                 ) : f.unit ? (
                   <NumberWithUnit
+                    uniteFixe={!!f.uniteFixe}
                     value={fields[f.key]}
                     unit={fields[f.key + "Unite"] || f.unit}
                     baseUnit={f.unit}
