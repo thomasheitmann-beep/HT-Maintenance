@@ -9063,7 +9063,9 @@ function ControlRow({ item, value, onChange, idPrefix, toleranceOverride, valeur
   const celluleGrille = (f) => {
     if (f.lectureSeule) {
       const v = fields[f.key];
-      return <div title="Calculé : t₀ + écart" style={{ height: 40, borderRadius: 8, background: "#EEF4FB", color: "#0A5DA8", fontWeight: 700, fontSize: 13.5, display: "flex", alignItems: "center", justifyContent: "center" }}>{v === undefined || v === null || String(v).trim() === "" ? "—" : `${String(v).replace(".", ",")} ${f.unit || ""}`.trim()}</div>;
+      const uAff = (f.unit && fields[f.key + "Unite"]) || f.unit || "";
+      const vAff = v === undefined || v === null || String(v).trim() === "" ? null : f.unit && uAff !== f.unit ? depuisUniteBase(v, f.unit, uAff) : v;
+      return <div title="Calculé : t₀ + écart" style={{ height: 40, borderRadius: 8, background: "#EEF4FB", color: "#0A5DA8", fontWeight: 700, fontSize: 13.5, display: "flex", alignItems: "center", justifyContent: "center" }}>{vAff === null ? "—" : `${String(Math.round(numOf(vAff) * 1000) / 1000).replace(".", ",")} ${uAff}`.trim()}</div>;
     }
     if (f.compute) {
       const v = valeurCalculee(f);
@@ -9230,7 +9232,7 @@ function ControlRow({ item, value, onChange, idPrefix, toleranceOverride, valeur
               <label key={f.key} style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "#8B96A3" }}>
                 {f.label}
                 {f.lectureSeule ? (
-                  <span title="Calculé à partir des écarts" style={{ minWidth: 70, padding: "5px 8px", borderRadius: 6, background: "#EEF4FB", color: "#0A5DA8", fontWeight: 700, fontSize: 12 }}>{String(fields[f.key] ?? "").trim() === "" ? "—" : `${String(fields[f.key]).replace(".", ",")} ${f.unit || ""}`.trim()}</span>
+                  <span title="Calculé à partir des écarts" style={{ minWidth: 70, padding: "5px 8px", borderRadius: 6, background: "#EEF4FB", color: "#0A5DA8", fontWeight: 700, fontSize: 12 }}>{String(fields[f.key] ?? "").trim() === "" ? "—" : (() => { const uA = (f.unit && fields[f.key + "Unite"]) || f.unit || ""; const vA = f.unit && uA !== f.unit ? depuisUniteBase(fields[f.key], f.unit, uA) : fields[f.key]; return `${String(Math.round(numOf(vA) * 1000) / 1000).replace(".", ",")} ${uA}`.trim(); })()}</span>
                 ) : f.unit ? (
                   <NumberWithUnit
                     value={fields[f.key]}
@@ -9305,6 +9307,7 @@ function ControlRow({ item, value, onChange, idPrefix, toleranceOverride, valeur
     <div style={{ marginTop: 10 }}>
       <div style={{ fontSize: 11, color: "#8B96A3", marginBottom: 4 }}>Image de la mesure (copie d'écran de l'appareil, photo…) — imprimée sous le tableau dans le rapport</div>
       <FileGallery files={value.photos || []} onChange={(liste) => onChange({ ...valueRef.current, photos: liste })} idPrefix={`${idPrefix}-${item.key}-img`} />
+      {item.deriver && <LectureCapturesTemps item={item} value={value} onApply={(patch) => { const v0 = valueRef.current; const nf = { ...(v0.fields || {}), ...patch }; onChange({ ...v0, fields: { ...nf, ...item.deriver(nf) } }); }} />}
     </div>
   ) : null;
   // Mesure optionnelle (case « Mesure réalisée ? ») : tant qu'elle n'est pas cochée, seule la case est affichée.
@@ -13217,6 +13220,94 @@ async function lirePlaqueIA({ file, typeEquipement, contexte, champs }) {
   const j = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(j.erreur || `Lecture impossible (erreur ${res.status}).`);
   return j;
+}
+// ---- Lecture d'une capture d'oscilloscope (temps de manœuvre) par IA : /api/lire-oscillo ----
+// Tableau de la boîte de mesure : tension de sortie ↔ état des pôles (1 = fermé). Valeurs de la boîte HT Maintenance par défaut,
+// modifiables (mémorisées sur l'appareil).
+const TABLE_BOITE_TEMPS_DEFAUT = [
+  { v: 12.8, l: [1, 1, 1] }, { v: 11.6, l: [1, 1, 0] }, { v: 11, l: [1, 0, 1] }, { v: 9.5, l: [1, 0, 0] },
+  { v: 8, l: [0, 1, 1] }, { v: 5.5, l: [0, 1, 0] }, { v: 4, l: [0, 0, 1] }, { v: 0, l: [0, 0, 0] },
+];
+function lireTableBoiteTemps() {
+  try { const t = JSON.parse(localStorage.getItem("htm-boite-temps") || "null"); if (Array.isArray(t) && t.length >= 2 && t.every((x) => typeof x.v === "number" && Array.isArray(x.l))) return t; } catch (e) { /* stockage indisponible */ }
+  return TABLE_BOITE_TEMPS_DEFAUT;
+}
+function ecrireTableBoiteTemps(t) { try { localStorage.setItem("htm-boite-temps", JSON.stringify(t)); } catch (e) { /* stockage indisponible */ } }
+async function lireCaptureTempsIA({ photo, sens, table }) {
+  if (!CURRENT_USER_FOR_STORAGE) throw new Error("Connexion requise.");
+  if (typeof navigator !== "undefined" && navigator.onLine === false) throw new Error("Pas de réseau : la lecture de capture nécessite une connexion.");
+  let dataUrl = String(photo.dataUrl || "");
+  if (/^https?:/.test(dataUrl)) dataUrl = await urlToDataUrl(dataUrl);
+  const blob = await compressImageToBlob(await (await fetch(dataUrl)).blob(), 1600, 0.85);
+  const jpeg = await blobToDataUrl(blob);
+  const idToken = await CURRENT_USER_FOR_STORAGE.getIdToken();
+  const res = await fetch("/api/lire-oscillo", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
+    body: JSON.stringify({ image: String(jpeg).split(",")[1], mediaType: "image/jpeg", sens, table }),
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j.erreur || `Lecture impossible (erreur ${res.status}).`);
+  return j;
+}
+// Bouton « Lire les captures (IA) » d'un contrôle de temps de manœuvre : lit chaque capture jointe (écarts entre pôles et/ou t₀),
+// fusionne les résultats et ne les inscrit qu'après validation.
+function LectureCapturesTemps({ item, value, onApply }) {
+  const [etat, setEtat] = useState(""); const [tableOuverte, setTableOuverte] = useState(false);
+  const [table, setTable] = useState(() => lireTableBoiteTemps());
+  const photos = (value.photos || []).filter((p) => p && p.dataUrl && !p.isPdf);
+  const sens = item.key === "temps_fermeture" ? "fermeture" : "ouverture";
+  const fr = (x) => String(Math.round(x * 1000) / 1000).replace(".", ",");
+  async function lire() {
+    setEtat("Lecture en cours…");
+    const res = { t0: null, ecarts: null, definitif: null, notes: [] };
+    for (let i = 0; i < photos.length; i++) {
+      try {
+        setEtat(`Lecture de la capture ${i + 1} / ${photos.length}…`);
+        const r = await lireCaptureTempsIA({ photo: photos[i], sens, table });
+        if (r.t0 !== null && r.t0 !== undefined && res.t0 === null) res.t0 = r.t0;
+        if (r.ecarts && !res.ecarts) { res.ecarts = r.ecarts; res.premier = r.premier; if (r.definitif !== null && r.definitif !== undefined) res.definitif = r.definitif; }
+        res.notes.push(`Capture ${i + 1}${r.calibre ? ` (${r.calibre})` : ""} : ${r.sequence || "—"}${r.incertains && r.incertains.length ? ` — lecture douteuse : ${r.incertains.join(", ")}` : ""}${r.commentaire ? ` — ${r.commentaire}` : ""}`);
+      } catch (e) { res.notes.push(`Capture ${i + 1} : ${e.message}`); }
+    }
+    setEtat("");
+    if (res.t0 === null && !res.ecarts) { window.alert(`Aucune valeur lue.\n\n${res.notes.join("\n")}`); return; }
+    const lignes = [
+      res.ecarts ? `Écarts : L1 ${res.ecarts.l1 === null ? "—" : fr(res.ecarts.l1)} · L2 ${res.ecarts.l2 === null ? "—" : fr(res.ecarts.l2)} · L3 ${res.ecarts.l3 === null ? "—" : fr(res.ecarts.l3)} ms${res.premier ? ` (premier pôle ${res.premier})` : ""}` : "Écarts : non lus",
+      ...(sens === "fermeture" && res.definitif !== null ? [`Fermeture définitive (rebonds) : +${fr(res.definitif)} ms`] : []),
+      res.t0 !== null ? `t₀ : ${fr(res.t0)} ms` : "t₀ : non lu (capture de la bobine absente)",
+      "", ...res.notes, "", "Inscrire ces valeurs dans le contrôle ?",
+    ];
+    if (!window.confirm(lignes.join("\n"))) return;
+    const patch = {};
+    if (res.t0 !== null) patch.t0 = String(res.t0);
+    if (res.ecarts) ["l1", "l2", "l3"].forEach((p) => { if (res.ecarts[p] !== null && res.ecarts[p] !== undefined) patch["ecart_" + p] = String(res.ecarts[p]); });
+    if (sens === "fermeture" && res.definitif !== null) patch.definitif = String(res.definitif);
+    onApply(patch);
+  }
+  const majTable = (i, cle, v) => { const t = table.map((x, k) => (k !== i ? x : cle === "v" ? { ...x, v: numOf(v) ?? 0 } : { ...x, l: x.l.map((y, j) => (j === cle ? (y ? 0 : 1) : y)) })); setTable(t); ecrireTableBoiteTemps(t); };
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginTop: 8 }}>
+      <button type="button" disabled={!photos.length || !!etat} onClick={lire} title={photos.length ? "Lire les captures jointes : écarts entre pôles et t₀" : "Joindre d'abord la capture de l'oscilloscope"} style={{ ...btnGhost(BRAND.blue), opacity: photos.length && !etat ? 1 : 0.5 }}>Lire {photos.length > 1 ? "les captures" : "la capture"} (IA)</button>
+      {etat && <span style={{ fontSize: 11.5, color: "#5B6B7D" }}>{etat}</span>}
+      <button type="button" onClick={() => setTableOuverte(!tableOuverte)} style={{ ...btnGhost(), padding: "4px 9px", fontSize: 11.5 }}>Boîte de mesure {tableOuverte ? "▴" : "▾"}</button>
+      {tableOuverte && (
+        <div style={{ flexBasis: "100%", fontSize: 11.5, color: "#5B6B7D" }}>
+          <div style={{ marginBottom: 4 }}>Tension de sortie de la boîte et état des pôles (vert = fermé) — mémorisé sur cet appareil.</div>
+          <div style={{ display: "grid", gridTemplateColumns: "80px repeat(3, 44px)", gap: 4, alignItems: "center" }}>
+            <b>Sortie V</b><b>L1</b><b>L2</b><b>L3</b>
+            {table.map((x, i) => (
+              <React.Fragment key={i}>
+                <input {...propsDecimal(null)} value={String(x.v).replace(".", ",")} onChange={(e) => majTable(i, "v", e.target.value)} style={{ ...inputStyle, padding: "3px 6px", fontSize: 12 }} />
+                {[0, 1, 2].map((j) => <button key={j} type="button" onClick={() => majTable(i, j)} style={{ height: 26, borderRadius: 6, border: "1px solid #D8DEE5", background: x.l[j] ? "#8BC34A" : "#fff", fontSize: 11, cursor: "pointer" }}>{x.l[j] ? "F" : "O"}</button>)}
+              </React.Fragment>
+            ))}
+          </div>
+          <button type="button" onClick={() => { setTable(TABLE_BOITE_TEMPS_DEFAUT); ecrireTableBoiteTemps(TABLE_BOITE_TEMPS_DEFAUT); }} style={{ ...btnGhost(), padding: "3px 8px", fontSize: 11, marginTop: 6 }}>Valeurs par défaut</button>
+        </div>
+      )}
+    </div>
+  );
 }
 // Rapproche une valeur lue d'une option connue : égalité après normalisation (casse, accents, ponctuation),
 // même nombre (« 7,2 » / « 7.2 »), sinon option UNIQUE qui commence par la valeur lue ou inversement
