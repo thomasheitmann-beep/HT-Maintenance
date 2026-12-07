@@ -2168,8 +2168,37 @@ const CHAMPS_CONTACTS_CHAMBRES = [
   }),
 ];
 // Temps d'ouverture / de fermeture : synchronisme entre pôles, repère ≤ 3,3 ms (1/6 de période à 50 Hz, valeur usuelle des constructeurs).
-const champsTempsManoeuvre = () => [
-  ...L1L2L3("ms"), F("synchronisme", "Synchronisme (ensemble des phases)", "ms"), F("reference", "Valeur de référence constructeur", "ms"),
+// Saisie : t₀ (ordre — ou coupure de la bobine à manque — → premier pôle) et écart de chaque pôle par rapport au premier
+// (oscilloscope ou analyseur de disjoncteur). L1 / L2 / L3 et le synchronisme en sont déduits (lecture seule).
+const fmtMs = (x) => String(Math.round(x * 1000) / 1000).replace(".", ",");
+function deriverTempsManoeuvre(f) {
+  const e = ["l1", "l2", "l3"].map((p) => numOf(f["ecart_" + p]));
+  const t0 = numOf(f.t0);
+  const ex = e.filter((x) => x !== null);
+  const out = {};
+  ["l1", "l2", "l3"].forEach((p, i) => { out[p] = t0 !== null && e[i] !== null ? String(Math.round((t0 + e[i]) * 1000) / 1000) : ""; });
+  if (ex.length >= 2) {
+    let sy = Math.max(...ex) - Math.min(...ex);
+    const d = numOf(f.definitif);
+    if (d !== null && d - Math.min(...ex) > sy) sy = d - Math.min(...ex);
+    out.synchronisme = String(Math.round(sy * 1000) / 1000);
+  } else out.synchronisme = "";
+  return out;
+}
+const texteCalculTempsManoeuvre = (f) => {
+  const e = ["l1", "l2", "l3"].map((p) => numOf(f["ecart_" + p]));
+  if (e.every((x) => x === null)) return "";
+  const t0 = numOf(f.t0), d = numOf(f.definitif);
+  const ecarts = e.map((x, i) => (x === null ? null : `L${i + 1} ${x === 0 ? "0" : "+" + fmtMs(x)}`)).filter(Boolean).join(" / ");
+  const res = t0 !== null ? ["l1", "l2", "l3"].map((p, i) => (e[i] === null ? null : `L${i + 1} ${fmtMs(t0 + e[i])}`)).filter(Boolean).join(" · ") + " ms" : "";
+  return `${t0 !== null ? `t₀ ${fmtMs(t0)} ms + écarts ` : "Écarts entre pôles "}${ecarts} ms${d !== null ? ` (fermeture définitive +${fmtMs(d)} ms, rebonds)` : ""}${res ? ` → ${res}` : t0 === null ? " — t₀ non mesuré : synchronisme seul" : ""}.`;
+};
+const champsTempsManoeuvre = (fermeture = false) => [
+  { ...F("t0", fermeture ? "t₀ — ordre de fermeture → premier pôle" : "t₀ — ordre (ou coupure de la bobine à manque) → premier pôle", "ms"), horsRapport: true },
+  { ...F("ecart_l1", "Écart L1", "ms"), horsRapport: true }, { ...F("ecart_l2", "Écart L2", "ms"), horsRapport: true }, { ...F("ecart_l3", "Écart L3", "ms"), horsRapport: true },
+  ...(fermeture ? [{ ...F("definitif", "Fermeture définitive après rebonds (écart, facultatif)", "ms"), horsRapport: true }] : []),
+  { key: "calculTemps", label: "Calcul", longText: true, compute: texteCalculTempsManoeuvre },
+  ...L1L2L3("ms").map((d, i) => ({ ...d, label: `Temps L${i + 1}`, lectureSeule: true })), { ...F("synchronisme", "Synchronisme (ensemble des phases)", "ms"), lectureSeule: true }, F("reference", "Valeur de référence constructeur", "ms"),
   { key: "repereConstructeur", label: "Repère constructeur", longText: true, compute: (f) => (f.repereSource && (String(f.reference ?? "").trim() === "" || (f.referenceAuto != null && String(f.reference) === String(f.referenceAuto))) ? f.repereSource : "") },
   PARAM("ecart_admis", "Écart admis sur la référence", "%", "20", { visibleSi: (f) => !!numOf(f.reference) }),
   PARAM("synchronisme_max", "Synchronisme max admis", "ms", "3.3"),
@@ -3130,10 +3159,10 @@ const CONTROLES_DISJONCTEUR = [
   // CEI 62271-100 ne fixe pas de valeur universelle (dépend fortement de la technologie — SF6, vide,
   // air — et du calibre) : le seul repère pertinent est la valeur donnée par le constructeur pour CE
   // modèle précis, à comparer à la mesure relevée.
-  { ...C("temps_ouverture", "Mesure du temps d'ouverture", champsTempsManoeuvre()), avecImage: true },
+  { ...C("temps_ouverture", "Mesure du temps d'ouverture", champsTempsManoeuvre()), avecImage: true, deriver: deriverTempsManoeuvre },
   // Décomposition du temps d'ouverture : excitation de la bobine, course du mécanisme, séparation des contacts.
   { ...C("temps_mecanique", "Mesure du temps mécanique (commande bobine + mécanisme + ouverture des contacts)", CHAMPS_TEMPS_MECANIQUE), avecImage: true, optionnel: true },
-  { ...C("temps_fermeture", "Mesure du temps de fermeture", champsTempsManoeuvre()), avecImage: true },
+  { ...C("temps_fermeture", "Mesure du temps de fermeture", champsTempsManoeuvre(true)), avecImage: true, deriver: deriverTempsManoeuvre },
   C("courbe_compensation_sf6", "Courbe de compensation pression SF6 / température", [F("reference", "Référence / commentaire")]),
   C("essai_dielectrique_pole", "Essai diélectrique après intervention sur le pôle"),
 ];
@@ -5675,6 +5704,21 @@ function repairEquipementControles(eq) {
       controles.controles_disjoncteur = { ...controles.controles_disjoncteur, temps_mecanique: { ...tm, fields: { ...reste, temps: String(Math.round(somme * 1000) / 1000), tempsUnite: bobineUnite || "ms" } } };
     }
   }
+  // Temps de manœuvre : anciens L1 / L2 / L3 saisis directement → t₀ (le plus court) + écarts (mêmes valeurs calculées).
+  ["controles_disjoncteur", "electriques"].forEach((sk) => {
+    ["temps_ouverture", "temps_fermeture"].forEach((ik) => {
+      const v = controles[sk] && controles[sk][ik];
+      const f = v && v.fields;
+      if (!f || f.t0 !== undefined || f.ecart_l1 !== undefined) return;
+      const ls = ["l1", "l2", "l3"].map((p) => numOf(f[p]));
+      const ok = ls.filter((x) => x !== null);
+      if (!ok.length) return;
+      const mn = Math.min(...ok);
+      const nf = { ...f, t0: String(mn) };
+      ["l1", "l2", "l3"].forEach((p, i) => { nf["ecart_" + p] = ls[i] === null ? "" : String(Math.round((ls[i] - mn) * 1000) / 1000); });
+      controles[sk] = { ...controles[sk], [ik]: { ...v, fields: nf } };
+    });
+  });
   // DAR : passage de R(60 s)/R(10 s) à R(60 s)/R(30 s) — recalcul quand les relevés à 30 s et 60 s existent, libellé du type de mesure.
   Object.keys(controles).forEach((sk) => {
     const sec = controles[sk];
@@ -8297,7 +8341,7 @@ function champsManquantsControle(item, value) {
   const alternatives = ALTERNATIVES_MESURE[item.key];
   if (alternatives && alternatives.some((alt) => alt.every((k) => !vide(k)))) return [];
   const nonExiges = [...(CHAMPS_NON_EXIGES[item.key] || []), ...(/thermo/i.test(item.key) ? ["charge"] : [])];
-  const mesurables = (item.fields || []).filter((d) => !d.hidden && !d.compute && !d.options && !d.parametre && d.key !== "realise" && !nonExiges.includes(d.key));
+  const mesurables = (item.fields || []).filter((d) => !d.hidden && !d.compute && !d.lectureSeule && !d.options && !d.parametre && d.key !== "realise" && !nonExiges.includes(d.key));
   if (!controleRenseigne(item, value)) return mesurables.map((d) => d.key);
   // Série homogène sans phases (ex. rangs d'harmoniques 5/7/11/13 en %) : toutes les valeurs sont attendues.
   const unites = [...new Set(mesurables.map((d) => d.unit || ""))];
@@ -8306,7 +8350,7 @@ function champsManquantsControle(item, value) {
   const totalPuissance = !vide("p") || !vide("s");
   return groupesParPhase((item.fields || []).filter((d) => !d.hidden))
     .filter((g) => !(totalPuissance && /^[pqs]$/.test(g.cle)))
-    .flatMap((g) => g.cellules.filter((d) => d && !d.compute && !d.options && vide(d.key) && !nonExiges.includes(d.key)).map((d) => d.key));
+    .flatMap((g) => g.cellules.filter((d) => d && !d.compute && !d.lectureSeule && !d.options && vide(d.key) && !nonExiges.includes(d.key)).map((d) => d.key));
 }
 // Contrôles où une seule valeur suffit (les autres cases ne sont plus « à compléter »).
 const ALTERNATIVES_MESURE = {
@@ -8314,7 +8358,7 @@ const ALTERNATIVES_MESURE = {
   test_surcharge_longue: [["declenchement"]], test_cc_temporise: [["declenchement_t0"], ["declenchement_treg"]], test_instantane: [["declenchement"]],
 };
 // Cases jamais exigées (neutre, température de référence) ; la charge des thermographies est traitée à part (toutes les clés « thermo »).
-const CHAMPS_NON_EXIGES = { batterie_caracteristiques: ["capacite", "puissanceElement", "dureeReferenceW", "tensionFinElement"], resistances_contacts: ["n"], resistance_jonctions: ["n"], resistance_enroulements_primaire: ["temperature"], resistance_enroulements_secondaire: ["temperature"] };
+const CHAMPS_NON_EXIGES = { temps_ouverture: ["t0"], temps_fermeture: ["t0", "definitif"], batterie_caracteristiques: ["capacite", "puissanceElement", "dureeReferenceW", "tensionFinElement"], resistances_contacts: ["n"], resistance_jonctions: ["n"], resistance_enroulements_primaire: ["temperature"], resistance_enroulements_secondaire: ["temperature"] };
 // Mesure optionnelle (case « Mesure réalisée ? ») : réalisée si la case est cochée — ou, pour un relevé
 // antérieur à la case (champ absent), si des valeurs ont déjà été saisies.
 function mesureRealisee(item, value) {
@@ -8914,7 +8958,7 @@ const CLES_RECOPIE_CARACTERISTIQUES = ["fabricant", "modele", "un", "unUnite", "
 function ControlRow({ item, value, onChange, idPrefix, toleranceOverride, valeursSection }) {
   if (!value) return null; // donnée incompatible (ancien format) : on ignore plutôt que de planter
   const fields = value.fields || {};
-  const setField = (k, v) => onChange({ ...value, fields: { ...fields, [k]: v } });
+  const setField = (k, v) => { const nf = { ...fields, [k]: v }; onChange({ ...value, fields: item.deriver ? { ...nf, ...item.deriver(nf) } : nf }); };
   // Changer l'échelle d'un champ (ex. V → kV sur L1) l'applique à toutes les grandeurs de même nature
   // du contrôle (L1, L2, L3, moyenne…) : un seul choix, cohérent sur toute la ligne.
   const setUniteGroupe = (f, u) => {
@@ -9017,6 +9061,10 @@ function ControlRow({ item, value, onChange, idPrefix, toleranceOverride, valeur
     ...pastilles.filter((p) => !p.seuil && !p.vide).slice(0, 2).map((p) => p.texte),
   ].filter(Boolean).join("  ·  ");
   const celluleGrille = (f) => {
+    if (f.lectureSeule) {
+      const v = fields[f.key];
+      return <div title="Calculé : t₀ + écart" style={{ height: 40, borderRadius: 8, background: "#EEF4FB", color: "#0A5DA8", fontWeight: 700, fontSize: 13.5, display: "flex", alignItems: "center", justifyContent: "center" }}>{v === undefined || v === null || String(v).trim() === "" ? "—" : `${String(v).replace(".", ",")} ${f.unit || ""}`.trim()}</div>;
+    }
     if (f.compute) {
       const v = valeurCalculee(f);
       return <div style={{ height: 40, borderRadius: 8, background: "#EEF4FB", color: "#0A5DA8", fontWeight: 700, fontSize: 13.5, display: "flex", alignItems: "center", justifyContent: "center" }}>{v === "" ? "—" : String(v).replace(".", ",")}</div>;
@@ -9181,7 +9229,9 @@ function ControlRow({ item, value, onChange, idPrefix, toleranceOverride, valeur
             ) : (
               <label key={f.key} style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "#8B96A3" }}>
                 {f.label}
-                {f.unit ? (
+                {f.lectureSeule ? (
+                  <span title="Calculé à partir des écarts" style={{ minWidth: 70, padding: "5px 8px", borderRadius: 6, background: "#EEF4FB", color: "#0A5DA8", fontWeight: 700, fontSize: 12 }}>{String(fields[f.key] ?? "").trim() === "" ? "—" : `${String(fields[f.key]).replace(".", ",")} ${f.unit || ""}`.trim()}</span>
+                ) : f.unit ? (
                   <NumberWithUnit
                     value={fields[f.key]}
                     unit={fields[f.key + "Unite"] || f.unit}
