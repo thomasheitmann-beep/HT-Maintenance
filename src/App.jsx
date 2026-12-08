@@ -20655,9 +20655,9 @@ const EquipementCard = React.memo(function EquipementCard({ eq, update, remove, 
                     <Card style={{ marginBottom: 14 }}>
                       <SectionTitle>Photo par phase — {sec.key === "mesures_reseau_normal" ? (redresseurDoubleAlim(eq) ? "alimentation 1" : "réseau d'entrée") : "alimentation 2"} (tension + courant)</SectionTitle>
                       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
-                        {["l1", "l2", "l3"].map((ph) => (
+                        {phasesPhotos(eq, cle).map((ph, _i, phs) => (
                           <div key={ph}>
-                            <div style={{ fontSize: 10.5, fontWeight: 700, color: "#8B96A3", marginBottom: 4 }}>{ph.toUpperCase()}</div>
+                            <div style={{ fontSize: 10.5, fontWeight: 700, color: "#8B96A3", marginBottom: 4 }}>{libellePhasePhoto(phs, ph)}</div>
                             <FileGallery
                               files={(eq.controles[cle] || {})[ph] || []}
                               onChange={(files) => update({ ...eq, controles: { ...eq.controles, [cle]: { ...(eq.controles[cle] || {}), [ph]: files } } })}
@@ -20712,9 +20712,9 @@ const EquipementCard = React.memo(function EquipementCard({ eq, update, remove, 
                   <Card style={{ marginBottom: 14 }}>
                     <SectionTitle>Photo par phase (tension + courant)</SectionTitle>
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
-                      {["l1", "l2", "l3"].map((ph) => (
+                      {phasesPhotos(eq, "photos_utilisation").map((ph, _i, phs) => (
                         <div key={ph}>
-                          <div style={{ fontSize: 10.5, fontWeight: 700, color: "#8B96A3", marginBottom: 4 }}>{ph.toUpperCase()}</div>
+                          <div style={{ fontSize: 10.5, fontWeight: 700, color: "#8B96A3", marginBottom: 4 }}>{libellePhasePhoto(phs, ph)}</div>
                           <FileGallery
                             files={(eq.controles.photos_utilisation || {})[ph] || []}
                             onChange={(files) => update({ ...eq, controles: { ...eq.controles, photos_utilisation: { ...(eq.controles.photos_utilisation || {}), [ph]: files } } })}
@@ -28444,12 +28444,22 @@ function docxPhotosCoteACote(photos, maxLargeur, maxHauteur) {
 // Photos tension/courant par phase (L1/L2/L3) posées côte à côte dans un tableau 3 colonnes plutôt
 // qu'empilées verticalement — même contenu, mais beaucoup moins de hauteur de page consommée.
 // Chaque photo garde ses proportions d'origine (portrait ou paysage), dans la largeur de sa colonne.
-function docxPhotosParPhase(prefixeLabel, photosParPhase) {
+// Photos par phase : réseau monophasé → une seule case (« Monophasé ») ; les cases L2 / L3 qui contiennent déjà des photos restent affichées.
+const CLE_REGIME_PHOTOS = { photos_utilisation: "utilisation", photos_reseau_entree: "normal", photos_reseau_entree2: "secours" };
+function phasesPhotos(eq, cle) {
+  const mono = ((eq && eq.controles && eq.controles.regimes_reseaux) || {})[CLE_REGIME_PHOTOS[cle]] === "Monophasé";
+  if (!mono) return ["l1", "l2", "l3"];
+  const ph = (eq.controles && eq.controles[cle]) || {};
+  return ["l1", ...["l2", "l3"].filter((k) => Array.isArray(ph[k]) && ph[k].length)];
+}
+const libellePhasePhoto = (phases, ph) => (phases.length === 1 && phases[0] === "l1" && ph === "l1" ? "Monophasé" : ph.toUpperCase());
+function docxPhotosParPhase(prefixeLabel, photosParPhase, phases = ["l1", "l2", "l3"]) {
   const largeurMax = 205, hauteurMax = 230;
-  const cellules = ["l1", "l2", "l3"].map((ph, i) => {
+  const mono = phases.length === 1;
+  const cellules = phases.map((ph) => {
     const files = (photosParPhase && photosParPhase[ph]) || [];
     const contenu = [
-      new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { after: 40 }, children: [new DOCX.TextRun({ text: `${prefixeLabel} — L${i + 1}`, bold: true, size: 15, color: "666666" })] }),
+      new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { after: 40 }, children: [new DOCX.TextRun({ text: `${prefixeLabel} — ${mono ? "monophasé" : ph.toUpperCase()}`, bold: true, size: 15, color: "666666" })] }),
     ];
     files.forEach((p) => {
       const { w, h } = dimensionsAdaptees(p, largeurMax, hauteurMax);
@@ -28461,9 +28471,9 @@ function docxPhotosParPhase(prefixeLabel, photosParPhase) {
       children: contenu,
     });
   });
-  const aUneImage = ["l1", "l2", "l3"].some((ph) => (photosParPhase && photosParPhase[ph] && photosParPhase[ph].length));
+  const aUneImage = phases.some((ph) => (photosParPhase && photosParPhase[ph] && photosParPhase[ph].length));
   if (!aUneImage) return null;
-  return docxTable({ width: { size: 9900, type: DOCX.WidthType.DXA }, columnWidths: [3300, 3300, 3300], rows: [new DOCX.TableRow({ children: cellules })] });
+  return docxTable({ width: { size: 3300 * phases.length, type: DOCX.WidthType.DXA }, columnWidths: phases.map(() => 3300), rows: [new DOCX.TableRow({ children: cellules })] });
 }
 
 // Retrouve un équipement par son id, tous sites confondus (les id sont uniques dans toute l'app) —
@@ -29243,8 +29253,8 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
       elements.push(...docxNotesOnduleur(eq, allSites, rapportDate, sec.key));
       if (eq.type === "Redresseur chargeur") {
         const tablePhotosE = sec.key === "mesures_reseau_normal"
-          ? docxPhotosParPhase(redresseurDoubleAlim(eq) ? "Alimentation 1" : "Réseau d'entrée", eq.controles.photos_reseau_entree)
-          : docxPhotosParPhase("Alimentation 2", eq.controles.photos_reseau_entree2);
+          ? docxPhotosParPhase(redresseurDoubleAlim(eq) ? "Alimentation 1" : "Réseau d'entrée", eq.controles.photos_reseau_entree, phasesPhotos(eq, "photos_reseau_entree"))
+          : docxPhotosParPhase("Alimentation 2", eq.controles.photos_reseau_entree2, phasesPhotos(eq, "photos_reseau_entree2"));
         if (tablePhotosE) { elements.push(docxSpacer(20)); elements.push(tablePhotosE); }
       }
       elements.push(docxSpacer());
@@ -29274,7 +29284,7 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
       }
       elements.push(...docxNotesOnduleur(eq, allSites, rapportDate, sec.key));
       // Le taux de charge et son historique sont imprimés plus haut, sous l'échéancier des pièces d'usure (voir docxBlocTauxCharge).
-      const tablePhotosU = docxPhotosParPhase("Utilisation", eq.controles.photos_utilisation);
+      const tablePhotosU = docxPhotosParPhase("Utilisation", eq.controles.photos_utilisation, phasesPhotos(eq, "photos_utilisation"));
       if (tablePhotosU) { elements.push(docxSpacer(20)); elements.push(tablePhotosU); }
       elements.push(docxSpacer());
       return;
