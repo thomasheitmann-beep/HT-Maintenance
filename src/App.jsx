@@ -789,6 +789,21 @@ DECLENCHEURS_SCHNEIDER["STR22ME (Compact NS 100-250, moteur)"] = {
   nonPublie: "instantané : précision et temps de coupure (±10 % et ≤ 50 ms retenus) ; courbe calée à 10,4 s à 7,2 × Ir (10 s publiés)",
   texteLong: "STR22ME (moteur, classe 10) : surcharge longue fixe, fenêtre publiée 120 à 320 s à 1,5 × Ir, 6 à 15 s à 6 × Ir, 4 à 10 s à 7,2 × Ir. Court retard : Isd fixe à 13 × Ir ±20 % (coupure ≤ 60 ms). Instantané fixe à 15 × In (précision et temps non publiés : ±10 % et ≤ 50 ms retenus). Saisir Isd = 13 et Ii = 15.",
 };
+// Siemens SENTRON 3WL — déclencheurs ETU25B / ETU27B / ETU45B / ETU76B. Tolérances : manuel de configuration 3WL5 L1V30616314002A-01
+// (04/2020), § 4.2 p. 22 (notes de la courbe ETU25B, reprises pour les autres ETU dans les manuels 3WL) : seuils L déclenchement entre 1,05
+// et 1,2 × IR, S / I / G −0 % / +20 % ; temps L −20 % / +0 % (courbe I²t), S et G −0 % / +60 ms (−0 % / +10 % au-delà de 600 ms), I < 50 ms.
+// Courbes valables de −5 à +55 °C (§ 4.1) ; charge sur un seul pôle, plus petit calibre : temps de court-circuit jusqu'à ≈ +10 % (§ 4.3).
+// Plages de réglage : notice d'exploitation 3WL § 9.1.10 (seuils S et I en multiples de In). Courbe I⁴t (ETU45B / 76B) : aucune tolérance publiée.
+const ETU_3WL_BASE = {
+  marque: "Siemens", source: "Siemens — SENTRON 3WL5, manuel de configuration L1V30616314002A-01 (04/2020), § 4.2 p. 22 (tolérances) ; notice d'exploitation 3WL § 9.1.10 (plages)",
+  c: 0, refX: 6, trImpose: true, tr6Fixe: null, tolLong: () => 0.8,
+  courtRetard: { modele: "siemens", precision: 0.20, precisionBas: 0, i2t: false, baseIm: "In" },
+  instantane: { precision: 0.20, precisionBas: 0, non: 0, max: 0.05 },
+  noteNature: "surcharge longue en temps maximums (−20 % / +0 %, courbe I²t), court retard −0 / +60 ms (+10 % au-delà de 600 ms), instantané < 50 ms",
+};
+const TEXTE_ETU_3WL = "Surcharge longue (courbe I²t) : déclenchement entre 1,05 et 1,2 × IR, temps de la courbe −20 % / +0 % ; tR est défini à 6 × IR — le réglage « à (x Ir) » est ignoré. Court retard : Isd en multiple de In, −0 % / +20 % ; temps tsd −0 % / +60 ms (−0 % / +10 % au-delà de 600 ms). Instantané : Ii en multiple de In, −0 % / +20 %, < 50 ms. Courbes valables de −5 à +55 °C ; charge sur un seul pôle dans le plus petit calibre : temps de court-circuit jusqu'à ≈ 10 % plus longs. Courbe I⁴t : aucune tolérance publiée par Siemens.";
+DECLENCHEURS_SCHNEIDER["ETU45B / ETU76B (Siemens 3WL)"] = { ...ETU_3WL_BASE, court: "ETU45B / ETU76B (3WL)", texteLong: "ETU45B / ETU76B : " + TEXTE_ETU_3WL };
+DECLENCHEURS_SCHNEIDER["ETU25B / ETU27B (Siemens 3WL)"] = { ...ETU_3WL_BASE, court: "ETU25B / ETU27B (3WL)", tr6Fixe: 10, texteLong: "ETU25B / ETU27B : tR fixe 10 s à 6 × IR. " + TEXTE_ETU_3WL };
 // Désignations des réglages selon le constructeur et l'unité (affichage seulement : champs et calculs inchangés).
 // Schneider Micrologic, Eaton Digitrip 520 (IL01301051E p. 15-17) et PXR 20/25 (TD013172EN p. 5), Moeller IZM : Ir, tr, Isd, tsd, Ii, Ig, tg.
 // ABB (notices Emax 2, X1, catalogues Tmax / Tmax XT) : I1, t1, I2, t2, I3, I4, t4. Siemens 3WL ETU (notice § 9.1.10) : IR, tR.
@@ -812,7 +827,7 @@ const PLAGES_TSD_DECLENCHEUR = {
   "PR121/P (ABB SACE Emax)": "0,05 à 0,8 s", "PR122/P (ABB SACE Emax)": "0,05 à 0,8 s", "PR123/P (ABB SACE Emax)": "0,05 à 0,8 s",
   "PR331/P – PR332/P – PR333/P (ABB Tmax T7 / T8, Emax X1)": "0,05 à 0,8 s (PR331/P : 0,1 à 0,8 s)", "PR333/P (ABB Tmax T7 / T8, Emax X1)": "0,05 à 0,8 s",
   "PR221DS (ABB Tmax T4 / T5 / T6)": "0,1 ou 0,25 s (à 8 × In)", "PR221DS (ABB Tmax T2)": "0,1 ou 0,25 s (à 8 × In)", "PR222DS/P – PR222DS/PD – PR223DS (ABB Tmax T4 / T5 / T6)": "0,05 à 0,5 s",
-  "Ekip LS/I (ABB Tmax XT2 / XT4)": "0,1 ou 0,2 s", "Ekip LSI / LSIG (ABB Tmax XT2 / XT4)": "0,05 à 0,4 s", "PR111/P (ABB SACE Emax)": "0,05 / 0,1 / 0,25 / 0,5 s",
+  "Ekip LS/I (ABB Tmax XT2 / XT4)": "0,1 ou 0,2 s", "ETU45B / ETU76B (Siemens 3WL)": "ETU45B : 0,02 (M) / 0,1 / 0,2 / 0,3 / 0,4 s ; ETU76B : 0,02 (M) / 0,08 à 4 s", "Ekip LSI / LSIG (ABB Tmax XT2 / XT4)": "0,05 à 0,4 s", "PR111/P (ABB SACE Emax)": "0,05 / 0,1 / 0,25 / 0,5 s",
 };
 // Réglages à afficher dans l'étude de courbes selon l'unité de déclenchement (null = générique : tous les champs).
 function reglagesAffichesDeclencheur(nom, In) {
@@ -869,6 +884,11 @@ function cleDeclencheurBibliotheque(id) {
   if ((!marque || /eaton|moeller|cutler/.test(marque)) && /^digitrip 520(i|li|m|mi|mc|mci)?( |$)/.test(ref)) {
     return /mdsx|sbse/.test(disjoncteur) ? "Digitrip 520 (Magnum MDSX / SBSE)" : "Digitrip 520 / 520M / 520MC (Eaton Magnum, Moeller IZM)";
   }
+  if (!marque || /siemens/.test(marque)) {
+    const etu = ref.replace(/[\s-]/g, "");
+    if (/^etu(45|76)b?$/.test(etu)) return "ETU45B / ETU76B (Siemens 3WL)";
+    if (/^etu(25|27)b?$/.test(etu)) return "ETU25B / ETU27B (Siemens 3WL)";
+  }
   if ((!marque || /abb/.test(marque)) && /^pr111/.test(ref)) return "PR111/P (ABB SACE Emax)";
   if ((!marque || /abb/.test(marque)) && /^pr333 ?\/ ?p$/.test(ref)) return "PR333/P (ABB Tmax T7 / T8, Emax X1)";
   if ((!marque || /abb/.test(marque)) && /^pr33[12] ?\/ ?p$/.test(ref)) return "PR331/P – PR332/P – PR333/P (ABB Tmax T7 / T8, Emax X1)";
@@ -918,6 +938,10 @@ const tempsNominalCourtRetardPR111 = (tsd, x, i2tActif) => {
 function fenetreCourtRetardSchneider(d, tsd, I, Ir, i2tActif, In) {
   const cr = d.courtRetard;
   if (!cr) return null;
+  if (cr.modele === "siemens") {
+    // Siemens 3WL ETU : temps tsd −0 / +60 ms, ou −0 / +10 % pour les temps au-delà de 600 ms (pas de courbe I²t en court retard).
+    return { non: tsd, max: tsd > 0.6 ? tsd * 1.1 : tsd + 0.06 };
+  }
   if (cr.modele === "pr111") {
     // PR111/P : courbes A à D, I²t OFF = temps défini (0,05 / 0,1 / 0,25 / 0,5 s), I²t ON = temps défini à 8 × In (t = T·(8 In/I)², plancher 20 / 30 / 80 / 150 ms) ; tolérance ±20 %.
     const t = tempsNominalCourtRetardPR111(tsd, I / (In || Ir), i2tActif);
@@ -1499,6 +1523,10 @@ const LISTE_PROTECTION_BATTERIE = ["Disjoncteur", "Interrupteur-sectionneur", "I
 const LISTE_EMPLACEMENT_PROTECTION_BATTERIE = ["Interne à l'onduleur", "Dans l'armoire batteries", "Coffret / armoire de protection séparé"];
 const LISTE_TAILLE_FUSIBLE_BATTERIE = ["10×38", "14×51", "22×58", "NH000", "NH00", "NH1", "NH2", "NH3", "Autre"];
 const avecFusiblesBatterie = (f) => /fusible/i.test(String((f && f.protectionType) || ""));
+// Répartition de la protection batterie : une protection commune à toutes les branches, ou une protection par branche.
+const REPARTITION_PROTECTION_BATTERIE = ["Commune à toutes les branches", "Une protection par branche"];
+const protectionParBranche = (f) => !!f && f.protectionRepartition === REPARTITION_PROTECTION_BATTERIE[1];
+const avecProtectionBatterie = (f) => !!(f && f.protectionType && f.protectionType !== "Aucune");
 // Raccordement de la batterie : + / − (2 fils), point milieu relié au neutre (3 fils), ou deux demi-branches séparées
 // (4 fils, un chargeur / booster par demi-branche — ex. Socomec Masterys). Valeur absente = + / −.
 const LISTE_CONFIG_BATTERIE = ["+ / − (2 fils)", "+ / N / − — point milieu (3 fils)", "Deux demi-branches séparées (4 fils, un chargeur / booster par demi-branche)"];
@@ -1535,16 +1563,22 @@ function filtrerConfigBatterie(eq, schema) {
     }) };
   }) };
 }
+// Redresseur chargeur : « Interne à l'onduleur » devient « Interne au redresseur chargeur » (listes, profils de modèles, fiches existantes).
+const INTERNE_ONDULEUR = "Interne à l'onduleur", INTERNE_REDRESSEUR = "Interne au redresseur chargeur";
+const emplacementPourType = (type, v) => (type === "Redresseur chargeur" && v === INTERNE_ONDULEUR ? INTERNE_REDRESSEUR : v);
 const ITEM_INSTALLATION_BATTERIE = { ...I("batterie_installation", "Installation et protection de la batterie", [
   { key: "emplacement", label: "Emplacement des batteries", options: LISTE_EMPLACEMENT_BATTERIE },
   { key: "nombreArmoires", label: "Nombre d'armoires / racks", visibleSi: (f) => /armoire|chantier|module/i.test(String(f.emplacement || "")) },
   { key: "typeBorne", label: "Type de borne", options: LISTE_BORNE_BATTERIE },
   { key: "protectionType", label: "Protection batterie", options: LISTE_PROTECTION_BATTERIE },
+  { key: "protectionRepartition", label: "Répartition de la protection", options: REPARTITION_PROTECTION_BATTERIE, visibleSi: avecProtectionBatterie },
   { key: "protectionEmplacement", label: "Emplacement de la protection", options: LISTE_EMPLACEMENT_PROTECTION_BATTERIE, visibleSi: (f) => f.protectionType && f.protectionType !== "Aucune" },
-  { key: "protectionCalibre", label: "Calibre (A)", visibleSi: (f) => f.protectionType && f.protectionType !== "Aucune" },
+  { key: "protectionCalibre", label: "Calibre (A)", visibleSi: (f) => avecProtectionBatterie(f) && !protectionParBranche(f) },
+  { key: "protectionCalibre", label: "Calibre par branche (A)", visibleSi: (f) => avecProtectionBatterie(f) && protectionParBranche(f) },
   { key: "protectionReference", label: "Marque / référence de l'appareil", visibleSi: (f) => f.protectionType && f.protectionType !== "Aucune" },
   { key: "fusiblesTaille", label: "Taille des fusibles", options: LISTE_TAILLE_FUSIBLE_BATTERIE, visibleSi: avecFusiblesBatterie },
-  { key: "fusiblesNombre", label: "Nombre de fusibles", visibleSi: avecFusiblesBatterie },
+  { key: "fusiblesNombre", label: "Nombre de fusibles", visibleSi: (f) => avecFusiblesBatterie(f) && !protectionParBranche(f) },
+  { key: "fusiblesNombre", label: "Nombre de fusibles par branche", visibleSi: (f) => avecFusiblesBatterie(f) && protectionParBranche(f) },
   { key: "fusiblesReference", label: "Référence des fusibles (gG, aR…)", visibleSi: avecFusiblesBatterie },
 ]), toutFacultatif: true };
 const ITEM_REMPLACEMENT_BATTERIE = { ...I("batterie_remplacement", "Données pour le remplacement des blocs (usage interne — non imprimé)", [
@@ -1955,7 +1989,7 @@ PERFORMANCES_BT.push(
   { re: /^3wltailleiii/, gamme: "Siemens 3WL taille III", marques: /siemens/, source: "notice d'exploitation 3WL", niveaux: [["N", null, ""], ["S", null, ""], ["H", null, ""], ["C", null, ""]] },
   { re: /^3wl/, gamme: "Siemens 3WL", marques: /siemens/, source: "notice d'exploitation 3WL", niveaux: [["N", null, ""], ["S", null, ""], ["H", null, ""]] },
 );
-// Plages de réglage des déclencheurs ETU du Siemens 3WL (notice d'exploitation, § 9.1.10) — rappel affiché sous l'instantané ; la notice ne donne pas de tolérances chiffrées.
+// Plages de réglage des déclencheurs ETU du Siemens 3WL (notice d'exploitation, § 9.1.10) — rappel affiché sous l'instantané ; tolérances : bibliothèque des déclencheurs (ETU_3WL_BASE).
 const REGLAGES_ETU_SIEMENS = {
   ETU15B: "tR = 10 s fixe (sous 6 × IR) · pas de court retard · Ii = 2 à 8 × In (2, 3, 4, 5, 6, 7, 8).",
   ETU25B: "tR = 10 s fixe (sous 6 × IR) · Isd = 1,25 à 12 × In · Ii fixe ≥ 20 × In (50 kA au maximum).",
@@ -2477,6 +2511,7 @@ function organesSerrure(type) {
   if (type === "Transformateur") return ["Bornes embrochables", "Guillotine (transformateur huile)", "Plastron (transformateur sec)", "Porte / grille d'accès"];
   if (type === "Disjoncteur BT") return ["Débrochage / ouverture du disjoncteur", "Porte / grille d'accès"];
   if (type === "Interrupteur BT") return ["Ouverture de l'interrupteur", "Porte / grille d'accès"];
+  if (type === "Disjoncteur HTA" || type === "Hors application") return ["Sectionneur de terre", "Appareil principal (interrupteur / disjoncteur)", "Sectionneur de ligne (amont)", "Sectionneur aval", "Panneau d'accès câbles", "Porte / grille d'accès"];
   return ["Sectionneur de terre", "Appareil principal (interrupteur / disjoncteur)", "Panneau d'accès câbles", "Porte / grille d'accès"];
 }
 const cleSerrure = (r) => String(r || "").trim().toUpperCase().replace(/\s+/g, "");
@@ -2495,17 +2530,37 @@ function groupesClesLiees(eqs) {
   }));
   return { racine: trouve, affiche, liaisons, cles: () => [...parent.keys()] };
 }
+// Serrure associée saisie en texte (équipement d'un autre poste, non relevé dans l'app) : équipement « hors application » virtuel,
+// partagé par toutes les serrures qui citent le même texte (ex. « Cellule 10101 – poste maternité »).
+const presenteSerrure = (sr) => sr.etat === "Prisonnière" || sr.etat === "Libre";
+const etatHorsAppDefaut = (sr) => (presenteSerrure(sr) ? "Absente" : "Prisonnière");
+function serruresHorsApp(eqs) {
+  const virtuels = new Map(), out = [];
+  (eqs || []).forEach((eq) => (eq.serrures || []).forEach((sr) => {
+    const t = String(sr.horsApp || "").trim(); if (!t || !cleSerrure(sr.cle)) return;
+    const k = t.toLowerCase().replace(/\s+/g, " ");
+    if (!virtuels.has(k)) virtuels.set(k, { id: "horsapp:" + k, type: "Hors application", externe: true, identification: { repere: t }, serrures: [] });
+    const v = virtuels.get(k);
+    const vs = { id: sr.id + ":horsapp", cle: sr.cle, organe: sr.horsAppOrgane || "", etat: sr.horsAppEtat || etatHorsAppDefaut(sr), externe: true, source: sr.id };
+    v.serrures.push(vs); out.push({ eq: v, sr: vs });
+  }));
+  return out;
+}
 function chainesInterverrouillage(eqs) {
   const G = groupesClesLiees(eqs);
   const parRacine = new Map();
-  (eqs || []).forEach((eq) => (eq.serrures || []).forEach((sr) => {
+  const ajouter = (eq, sr) => {
     const k = cleSerrure(sr.cle); if (!k) return;
     const r = G.racine(k);
     if (!parRacine.has(r)) parRacine.set(r, { serrures: [] });
     parRacine.get(r).serrures.push({ eq, sr });
-  }));
+  };
+  (eqs || []).forEach((eq) => (eq.serrures || []).forEach((sr) => ajouter(eq, sr)));
+  serruresHorsApp(eqs).forEach((x) => ajouter(x.eq, x.sr));
+  // sens de la chaîne : côté BT d'abord (rang), puis la serrure où se trouve la clé (« libérée ici → utilisée là »)
+  const ordreChaine = (a, b) => ((RANG_CHAINE_SERRURE[a.eq.type] ?? 1) - (RANG_CHAINE_SERRURE[b.eq.type] ?? 1)) || ((presenteSerrure(a.sr) ? 0 : 1) - (presenteSerrure(b.sr) ? 0 : 1));
   return [...parRacine.entries()].map(([r, c]) => {
-    c.serrures.sort((a, b) => (RANG_CHAINE_SERRURE[a.eq.type] ?? 1) - (RANG_CHAINE_SERRURE[b.eq.type] ?? 1));
+    c.serrures.sort(ordreChaine);
     // ordre des repères : celui de la chaîne (côté BT d'abord), puis alphabétique
     const rangCle = (k) => { const i = c.serrures.findIndex((x) => cleSerrure(x.sr.cle) === k); return i < 0 ? 999 : i; };
     const membres = G.cles().filter((k) => G.racine(k) === r).sort((a, b) => rangCle(a) - rangCle(b) || a.localeCompare(b, "fr", { numeric: true }));
@@ -2514,7 +2569,7 @@ function chainesInterverrouillage(eqs) {
     c.liaison = membres.length > 1 ? [...new Set([...G.liaisons.entries()].filter(([kk]) => c.clesNorm.has(kk.split("|")[0])).map(([, v]) => v))].join(", ") || "anneau soudé" : "";
     c.cle = c.cles.join(" + ");
     c.libelle = c.cle + (c.liaison ? ` (${c.liaison})` : "");
-    c.serrures.sort((a, b) => (RANG_CHAINE_SERRURE[a.eq.type] ?? 1) - (RANG_CHAINE_SERRURE[b.eq.type] ?? 1));
+    c.serrures.sort(ordreChaine);
     const presente = c.serrures.filter((x) => x.sr.etat === "Prisonnière" || x.sr.etat === "Libre");
     c.alertes = [];
     if (c.serrures.length < 2) c.alertes.push("clé présente sur une seule serrure : vérifier la serrure associée");
@@ -4025,6 +4080,7 @@ function buildOnduleurSchema({ normalMono = false, secoursMono = false, utilisat
 const LISTE_CONFIG_REDRESSEUR = ["Unitaire", "Modulaire (plusieurs modules de puissance)"];
 const LISTE_ALIMENTATIONS_REDRESSEUR = ["Simple (1 alimentation)", "Double (2 alimentations)"];
 function redresseurDoubleAlim(eq) { return /^Double/.test(eq?.identification?.alimentationsAmont || ""); }
+const ITEM_INSTALLATION_BATTERIE_REDRESSEUR = { ...ITEM_INSTALLATION_BATTERIE, fields: ITEM_INSTALLATION_BATTERIE.fields.map((f) => (f.options && f.options.includes(INTERNE_ONDULEUR) ? { ...f, options: f.options.map((o) => emplacementPourType("Redresseur chargeur", o)) } : f)) };
 function buildRedresseurSchema({ reseauMono = false, reseau2Mono = false, doubleAlim = false } = {}) {
   return {
     identification: [
@@ -4049,7 +4105,7 @@ function buildRedresseurSchema({ reseauMono = false, reseau2Mono = false, double
           { key: "nombreBranches", label: "Nombre de branches", options: LISTE_NB_BRANCHES }, { key: "nombreBlocsParBranche", label: "Nombre de blocs par branche" }, CHAMP_CONFIG_BATTERIE,
           { key: "anneeMiseEnService", label: "Année de mise en service" }, { key: "dureeVie", label: "Durée de vie prévue (ans)", options: LISTE_DUREE_VIE_BATTERIE },
         ]),
-        ITEM_INSTALLATION_BATTERIE, ITEM_REMPLACEMENT_BATTERIE,
+        ITEM_INSTALLATION_BATTERIE_REDRESSEUR, ITEM_REMPLACEMENT_BATTERIE,
       ]},
       { key: "environnement_ups", title: "État de l'installation", items: [
         C("local_ups", "Local", [F("acces", "Accessibilité", null, LISTE_ACCESSIBILITE)]),
@@ -5603,6 +5659,14 @@ function repairEquipementControles(eq) {
       eq = { ...eq, identification: { ...eq.identification, mesureMicrologic: "Aucune" } };
     }
   }
+  // Redresseur chargeur : ancien emplacement « Interne à l'onduleur » (batteries, protection) → « Interne au redresseur chargeur ».
+  const instR = eq?.type === "Redresseur chargeur" && eq.controles && eq.controles.batterie_id && eq.controles.batterie_id.batterie_installation;
+  if (instR && instR.fields && (instR.fields.emplacement === INTERNE_ONDULEUR || instR.fields.protectionEmplacement === INTERNE_ONDULEUR)) {
+    const f = { ...instR.fields, emplacement: emplacementPourType(eq.type, instR.fields.emplacement), protectionEmplacement: emplacementPourType(eq.type, instR.fields.protectionEmplacement) };
+    if (instR.fields.emplacement === undefined) delete f.emplacement;
+    if (instR.fields.protectionEmplacement === undefined) delete f.protectionEmplacement;
+    eq = { ...eq, controles: { ...eq.controles, batterie_id: { ...eq.controles.batterie_id, batterie_installation: { ...instR, fields: f } } } };
+  }
   // By-pass d'un onduleur modulaire : anciens libellés repris dans la nouvelle liste.
   const ancienBypass = eq?.identification?.moduleBypass;
   if (ancienBypass === "Séparé (module dédié)" || ancienBypass === "Intégré à chaque module de puissance") {
@@ -6121,6 +6185,12 @@ function siteExportWarnings(site) {
       if (refR.majoriteHors) w.push(`${nomEq} : plus de la moitié des blocs hors tolérance — ${refR.base === "floating" ? "relevé à vérifier" : "référence du relevé à vérifier (renseigner la tension de floating et le nombre de blocs par branche)"}`);
       const sus = ents.filter((e) => elementBatterieStatus(e.fields.tension, moyenneReferenceBatterie(ents.map((x) => numOf(x.fields.tension)).filter((v) => v !== null), cfg.toleranceBasse, cfg.toleranceHaute), cfg.toleranceBasse, cfg.toleranceHaute) === "suspect");
       if (sus.length) w.push(`${nomEq} : tension${sus.length > 1 ? "s" : ""} de bloc impossible${sus.length > 1 ? "s" : ""} (${sus.map((e) => `${e.label} : ${e.fields.tension} V`).join(", ")}) — saisie à vérifier, non retenue${sus.length > 1 ? "s" : ""} dans le rapport`);
+    }
+    // Protection « par branche » sur une batterie à une seule branche
+    {
+      const bi = (eq.controles && eq.controles.batterie_id) || {}, fi = (bi.batterie_installation && bi.batterie_installation.fields) || {};
+      const nbB = numOf(((bi.batterie_caracteristiques || {}).fields || {}).nombreBranches);
+      if (avecProtectionBatterie(fi) && protectionParBranche(fi) && nbB !== null && nbB <= 1) w.push(`${nomEq} : protection batterie « une protection par branche » alors que la batterie n'a qu'une branche — à vérifier`);
     }
     // P / S relevés incohérents avec U × I
     [["mesures_normal", "normal"], ["mesures_secours", "secours"], ["mesures_utilisation", "utilisation"]].forEach(([sk, suf]) => {
@@ -11491,7 +11561,7 @@ function AutonomieCalculee({ eq }) {
     <Card style={{ marginBottom: 14 }}>
       <div style={{ fontSize: 12.5, color: "#5B6B7D" }}>
         Autonomie théorique (capacité nominale × tension ÷ puissance de décharge) : <b style={{ color: "#1A1F26" }}>{a} min</b>
-        <div style={{ fontSize: 11.5, color: "#8B96A3", marginTop: 4 }}>Valeur optimiste pour une décharge rapide d'onduleur (capacité réelle plus faible aux forts courants) — préférer l'autonomie de référence constructeur pour juger l'état de santé.</div>
+        <div style={{ fontSize: 11.5, color: "#8B96A3", marginTop: 4 }}>Valeur optimiste pour une décharge rapide {eq.type === "Redresseur chargeur" ? "de la batterie" : "d'onduleur"} (capacité réelle plus faible aux forts courants) — préférer l'autonomie de référence constructeur pour juger l'état de santé.</div>
       </div>
     </Card>
   );
@@ -17123,6 +17193,7 @@ function dessinerCelluleHTA(ctx, x, y, eq, o = {}) {
   const nbSect = { SECT: liste.filter((k) => k === "SECT").length, ISECT: liste.filter((k) => k === "ISECT").length };
   const iSect = { SECT: 0, ISECT: 0 };
   liste.forEach((k) => {
+    if (k === "SECT") pos.SECT_DER = yy; // dernier sectionneur (aval)
     if (pos[k] === undefined) pos[k] = yy; // premier organe de ce type (ex. sectionneur amont d'une DM2)
     if (["INT", "ISECT", "SECT", "DISJ", "DISJ_DEB", "CONT"].includes(k)) { coupure(k, yy); lib((k === "SECT" || k === "ISECT") && o.cote && o.complet ? `${NOM_ORGANE_CELLULE[k]} ${o.cote}` : nbSect[k] > 1 && o.complet ? NOM_ORGANE_CELLULE[k] + (iSect[k]++ === 0 ? " amont" : " aval") : texteOrgane(k, k.startsWith("DISJ") ? val.DISJ : ""), yy + 22); yy += 44; }
     else if (k === "FUS") { ctx.save(); ctx.strokeStyle = T; ctx.lineWidth = 1.6; ctx.fillStyle = "#fff"; ctx.fillRect(x - 6, yy + 6, 12, 26); ctx.strokeRect(x - 6, yy + 6, 12, 26); ctx.fillStyle = T; ctx.fillRect(x - 6, yy + 6, 12, 5); ctx.restore(); ligne([[x, yy], [x, yy + 6]]); ligne([[x, yy + 6], [x, yy + 32]], T, 1); ligne([[x, yy + 32], [x, yy + 38]]); lib(texteOrgane("FUS", val.FUS) + (o.complet ? (topo.combine ? " · combiné (percuteur)" : eq.type === "Interrupteur Fusible HTA" ? " · associé" : "") : ""), yy + 19, val.FUS ? "#5B6B7D" : GRIS); yy += 38; }
@@ -17158,6 +17229,7 @@ function dessinerCelluleHTA(ctx, x, y, eq, o = {}) {
       let cx = x - 30, cy;
       if (/terre/i.test(org) && lienMeca) { cx = x - 58; cy = (pTete + 22 + pTerreLien + 25) / 2; }
       else if (/terre/i.test(org) && pT !== undefined) { cx = x - 52; cy = pT + 22; }
+      else if (/^sectionneur (de ligne|aval)/i.test(org) && pos.SECT !== undefined) { cy = (/aval/i.test(org) ? pos.SECT_DER : pos.SECT) + 28; }
       else if (/principal|disjoncteur|interrupteur/i.test(org) && pP !== undefined) { cy = pP + 28; }
       else if (/câbles|cables/i.test(org)) { cx = x - 52; cy = yy - 8; }
       else cy = y + 8;
@@ -17475,6 +17547,7 @@ function SerruresPanel({ eq, update, allEquipements = [] }) {
         const ch = chaines.find((c) => c.clesNorm && c.clesNorm.has(cleSerrure(sr.cle)));
         const ctrl = LISTE_CONTROLE_SERRURE.find((o) => o.v === sr.controle);
         const autres = ch ? ch.serrures.filter((x) => !(x.eq.id === eq.id && x.sr.id === sr.id)) : [];
+        const nomAutre = (x) => (x.eq.externe ? `${nomEqSerrure(x.eq)} — hors application` : nomEqSerrure(x.eq));
         return (
           <div key={sr.id} style={{ border: "1px solid #E2E6EB", borderRadius: 10, padding: 10, marginBottom: 8, background: "#FAFBFC" }}>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 8 }}>
@@ -17488,13 +17561,16 @@ function SerruresPanel({ eq, update, allEquipements = [] }) {
               <div style={{ gridColumn: "span 2" }}><div style={lab}>Contrôle serrure et clé</div><Select value={sr.controle || ""} onChange={(e) => maj(sr.id, { controle: e.target.value })}><option value="">— à contrôler —</option>{LISTE_CONTROLE_SERRURE.map((o) => <option key={o.v} value={o.v}>{o.v}</option>)}</Select></div>
               <div style={{ gridColumn: "span 2" }}><div style={lab}>Observation</div><input value={sr.observation || ""} onChange={(e) => maj(sr.id, { observation: e.target.value })} placeholder="facultatif" style={inputStyle} /></div>
               <div><div style={lab}>Clé liée à (autre repère)</div><input list={"cles-site-" + eq.id} value={sr.lieeA || ""} onChange={(e) => maj(sr.id, { lieeA: e.target.value, liaison: sr.liaison || LISTE_LIAISON_CLES[0] })} placeholder="ex. A2" style={inputStyle} /></div>
+              <div style={{ gridColumn: "span 2" }}><div style={lab}>Serrure associée hors application (autre poste…)</div><input value={sr.horsApp || ""} onChange={(e) => maj(sr.id, { horsApp: e.target.value })} placeholder="ex. Cellule 10101 – poste maternité" style={inputStyle} /></div>
+              {String(sr.horsApp || "").trim() && <div><div style={lab}>Organe (serrure associée)</div><Select value={sr.horsAppOrgane || ""} onChange={(e) => maj(sr.id, { horsAppOrgane: e.target.value })}><option value="">— à préciser —</option>{organesSerrure("Hors application").map((o) => <option key={o} value={o}>{o}</option>)}</Select></div>}
+              {String(sr.horsApp || "").trim() && <div><div style={lab}>Clé dans la serrure associée</div><Select value={sr.horsAppEtat || etatHorsAppDefaut(sr)} onChange={(e) => maj(sr.id, { horsAppEtat: e.target.value })}>{LISTE_ETAT_CLE.map((o) => <option key={o} value={o}>{SYMB[o]}  {o}</option>)}</Select></div>}
               {cleSerrure(sr.lieeA) && <div><div style={lab}>Type de liaison</div><Select value={sr.liaison || LISTE_LIAISON_CLES[0]} onChange={(e) => maj(sr.id, { liaison: e.target.value })}>{LISTE_LIAISON_CLES.map((o) => <option key={o} value={o}>{o}</option>)}</Select></div>}
             </div>
             {ctrl && ctrl.cat && <div style={{ fontSize: 11.5, marginTop: 6, padding: "5px 8px", borderRadius: 6, background: ctrl.rang >= 2 ? "#FDECEC" : "#FFF6E0", color: ctrl.rang >= 2 ? "#B3261E" : "#8A5A00" }}><b>Préconisation :</b> {RECO_PAR_CATEGORIE[ctrl.cat](`clé ${String(sr.cle || "").trim() || "sans repère"} (${String(sr.organe || "serrure").toLowerCase()})`)}{ctrl.rang >= 2 ? " — Prioritaire" : ""}.</div>}
             <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8, marginTop: 6 }}>
               <div style={{ fontSize: 11.5, color: "#3E4A5C", lineHeight: 1.45 }}>
                 {ch && ch.cles.length > 1 && <div>Trousseau <b>{ch.libelle}</b></div>}
-                {cleSerrure(sr.cle) ? (autres.length ? <>{ch && ch.cles.length > 1 ? "Même trousseau" : <>Clé <b>{sr.cle}</b> aussi</>} sur : {autres.map((x, i) => <span key={i}>{i ? " · " : ""}<b>{nomEqSerrure(x.eq)}</b> ({x.sr.organe || "—"}, {String(x.sr.etat || "").toLowerCase()})</span>)}</> : <span style={{ color: "#B5730A" }}>Clé {sr.cle} sur cette seule serrure pour l'instant : renseignez la serrure associée sur l'autre équipement.</span>) : <span style={{ color: "#8B96A3" }}>Renseignez le repère de la clé.</span>}
+                {cleSerrure(sr.cle) ? (autres.length ? <>{ch && ch.cles.length > 1 ? "Même trousseau" : <>Clé <b>{sr.cle}</b> aussi</>} sur : {autres.map((x, i) => <span key={i}>{i ? " · " : ""}<b>{nomAutre(x)}</b> ({x.sr.organe || "—"}, {String(x.sr.etat || "").toLowerCase()})</span>)}</> : <span style={{ color: "#B5730A" }}>Clé {sr.cle} sur cette seule serrure pour l'instant : renseignez la serrure associée sur l'autre équipement.</span>) : <span style={{ color: "#8B96A3" }}>Renseignez le repère de la clé.</span>}
                 {ch && ch.alertes.filter((a) => !/seule serrure/.test(a)).map((a, i) => <div key={i} style={{ color: "#C0392B" }}>⚠ {a}</div>)}
               </div>
               <button onClick={() => set(liste.filter((x) => x.id !== sr.id))} title="Supprimer la serrure" style={{ ...btnGhost("#C0392B"), padding: "4px 8px" }}><Trash2 size={13} /></button>
@@ -19298,7 +19374,7 @@ const RECO_PAR_CATEGORIE = {
   contact: (s) => `Nettoyer les contacts et refaire la mesure ; remplacer si l'écart persiste (${s}).`,
   thdi_entree: () => "Faire contrôler le filtre d'entrée et l'étage redresseur (condensateurs, selfs, carte d'absorption sinusoïdale) par le constructeur.",
   neutre_harmoniques: () => "Vérifier la section du conducteur neutre en sortie (harmoniques de rang 3) et son échauffement par thermographie.",
-  surcharge_kw: () => "Réduire ou répartir la charge de sortie, ou redimensionner l'onduleur (puissance active supérieure à la puissance nominale).",
+  surcharge_kw: (s) => (/redresseur/i.test(String(s || "")) ? "Réduire ou répartir la charge en sortie continue, ou redimensionner le redresseur chargeur (courant débité supérieur au courant nominal)" : "Réduire ou répartir la charge de sortie, ou redimensionner l'onduleur (puissance active supérieure à la puissance nominale)."),
   maintenance_relais: () => "Réaliser le contrôle complet du relais de protection (injection au secondaire, entrées / sorties logiques, essai de la chaîne complète) — à renouveler tous les 3 ans.",
   surveillance_declenchement: () => "Activer la surveillance du circuit de déclenchement (ANSI 74) et reporter l'alarme « chien de garde » du relais, ou passer en bobine à manque à sécurité positive.",
   alimentation_auxiliaire_relais: () => "Rechercher la cause de l'écart de tension de l'alimentation auxiliaire du relais (chargeur, batterie, câblage) et la ramener dans la plage admise.",
@@ -19719,8 +19795,8 @@ function ValeursHabituellesModele({ eq, update, allSites }) {
   const lignes = GROUPES_PROFIL.map((g) => ({ ...g, items: g.champs.filter((c) => champsType.includes(c) && profil.valeurs[c]).map((c) => {
     const actuel = valeurChampProfil(eq, c);
     const vide = actuel === undefined || actuel === null || String(actuel).trim() === "";
-    const egal = !vide && normModeleEq(actuel) === normModeleEq(profil.valeurs[c].valeur);
-    return { champ: c, ...profil.valeurs[c], actuel, vide, egal };
+    const egal = !vide && normModeleEq(actuel) === normModeleEq(emplacementPourType(eq.type, profil.valeurs[c].valeur));
+    return { champ: c, ...profil.valeurs[c], valeur: emplacementPourType(eq.type, profil.valeurs[c].valeur), actuel, vide, egal };
   }) })).filter((g) => g.items.length);
   const aRemplir = (items) => Object.fromEntries(items.filter((x) => x.vide).map((x) => [x.champ, x.valeur]));
   const tout = aRemplir(lignes.flatMap((g) => g.items));
@@ -22459,7 +22535,11 @@ function modeleCourbeDisjoncteur(p) {
   const iiPrec = force("iiPrec", ins.precisionAu4In && IiA && In && IiA > 4 * In ? ins.precisionAu4In : ins.precision), iiNon = force("iiNon", ins.non), iiMax = force("iiMax", ins.max);
   const evalue = (I, cote, tronque = true, seule = null) => {
     const haut = cote === "max";
-    const kS = haut ? 1 + crPrec : 1 - crPrec, kI = haut ? 1 + iiPrec : 1 - iiPrec;
+    // precisionBas : tolérance basse propre (Siemens ETU : −0 % / +20 %) ; une précision forcée à la main reste symétrique.
+    const forceVide = (k) => F[k] === undefined || F[k] === null || F[k] === "";
+    const crBas = forceVide("crPrec") && crDispo && dCR.courtRetard.precisionBas != null ? dCR.courtRetard.precisionBas : crPrec;
+    const iiBas = forceVide("iiPrec") && ins.precisionBas != null ? ins.precisionBas : iiPrec;
+    const kS = haut ? 1 + crPrec : 1 - crBas, kI = haut ? 1 + iiPrec : 1 - iiBas;
     const sAct = IsdA && I >= IsdA * kS, iAct = IiA && I >= IiA * kI;
     const vals = [];
     const x = I / Ir;
@@ -26942,7 +27022,7 @@ function parametresCourbeDeclenchement(eq) {
     fenCC: d && d.courtRetard && Im > 0 ? (I) => fenetreCourtRetardSchneider(d, n(cc.tsd) / 1000, I, Ir, modeEssaiOn, n(sl.inominal)) : null,
     // ABB : à I²t ON la courbe de court retard est t = 100·t2 / (I/In)² sur toute la plage (pas de palier à 10 Ir).
     tCourt: d && d.courtRetard && (d.courtRetard.modele === "digitrip" || d.courtRetard.modele === "pxr") ? (I) => (i2t && I < 8 * Ir ? tsd * Math.pow((8 * Ir) / I, 2) : tsd) : d && d.courtRetard && d.courtRetard.modele === "abb" ? (I) => (i2t ? (100 * tsd) / Math.pow(I / n(sl.inominal), 2) : tsd) : d && d.courtRetard && d.courtRetard.modele === "pr111" ? (I) => tempsNominalCourtRetardPR111(tsd, I / n(sl.inominal), i2t) : null,
-    fenInst: d && d.instantane && Ii > 0 ? { x0: Ii * (1 - (d.instantane.precisionAu4In && n(sl.inominal) && Ii > 4 * n(sl.inominal) ? d.instantane.precisionAu4In : d.instantane.precision)), non: d.instantane.non, max: d.instantane.max } : null,
+    fenInst: d && d.instantane && Ii > 0 ? { x0: Ii * (1 - (d.instantane.precisionBas != null ? d.instantane.precisionBas : d.instantane.precisionAu4In && n(sl.inominal) && Ii > 4 * n(sl.inominal) ? d.instantane.precisionAu4In : d.instantane.precision)), non: d.instantane.non, max: d.instantane.max } : null,
     noteDoc: d ? `Courbe constructeur ${d.marque || "Schneider"} — ${d.court} : ${d.noteNature || (d.nature === "moyen" ? "temps moyens avec tolérance" : "temps maximums à froid")}, zones admises d'après la documentation.` : "",
     titre: ("Courbe de déclenchement" + (repere ? " · " + repere : "")).toUpperCase(),
   };
@@ -27541,6 +27621,63 @@ function drawIconCommutateurStatique(ctx, x, y, w, h, orientation) {
   drawSymboleAC(ctx, cx, y + h * 0.68, sAC);
   return b;
 }
+// Protection batterie sur le synoptique : type, calibre, emplacement, répartition (commune / par branche).
+function protectionBatterieSchema(eq) {
+  const bid = (eq && eq.controles && eq.controles.batterie_id) || {};
+  const f = (bid.batterie_installation || {}).fields || {};
+  if (!avecProtectionBatterie(f)) return null;
+  const nb = Math.max(1, Math.round(numOf(((bid.batterie_caracteristiques || {}).fields || {}).nombreBranches) || 1));
+  const parBranche = protectionParBranche(f) && nb > 1;
+  const cal = String(f.protectionCalibre || "").trim().replace(".", ",");
+  const empl = String(f.protectionEmplacement || "").trim();
+  const emplCourt = /^interne/i.test(empl) ? "interne" : /armoire batteries/i.test(empl) ? "armoire batteries" : /coffret|séparé/i.test(empl) ? "coffret séparé" : empl.toLowerCase();
+  const typeCourt = { "Interrupteur-sectionneur": "Inter-sectionneur", "Interrupteur-fusible": "Inter-fusible" }[f.protectionType] || f.protectionType;
+  const lignes = [`${typeCourt}${cal ? ` ${cal} A` : ""}${parBranche ? " / branche" : ""}`, emplCourt].filter(Boolean);
+  return { type: String(f.protectionType), parBranche, nb, lignes, libelle: lignes.join(" — ") };
+}
+// Symbole de la protection, centré en xm sur une liaison horizontale déjà tracée (disjoncteur, interrupteur-sectionneur, fusibles, interrupteur-fusible).
+function drawProtectionBatterie(ctx, xm, y, type) {
+  const T = SCHEMA_TRAIT;
+  ctx.save(); ctx.fillStyle = "#FFFFFF"; ctx.fillRect(xm - 15, y - 3, 30, 6);
+  ctx.strokeStyle = T; ctx.lineWidth = 1.8; ctx.lineCap = "round";
+  const seg = (a, b, c, d) => { ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); };
+  const fusible = (xc, demi) => { ctx.lineWidth = 1.5; ctx.fillStyle = "#FFFFFF"; ctx.fillRect(xc - demi, y - 3.5, demi * 2, 7); ctx.strokeRect(xc - demi, y - 3.5, demi * 2, 7); seg(xc - demi, y, xc + demi, y); ctx.lineWidth = 1.8; };
+  if (/^fusibles?$/i.test(type)) { seg(xm - 15, y, xm + 15, y); fusible(xm, 8); }
+  else if (/fusible/i.test(type)) { // interrupteur-fusible : lame puis fusible
+    seg(xm - 15, y, xm - 12, y); seg(xm - 12, y, xm - 1, y - 7); seg(xm - 1, y, xm + 3, y); fusible(xm + 9, 6);
+  } else { // disjoncteur / interrupteur-sectionneur : lame ouverte vers le haut, repère sur le contact fixe
+    seg(xm - 15, y, xm - 9, y); seg(xm - 9, y, xm + 7, y - 8); seg(xm + 8, y, xm + 15, y);
+    if (/disjoncteur/i.test(type)) { ctx.lineWidth = 1.5; seg(xm + 5, y - 3, xm + 11, y + 3); seg(xm + 5, y + 3, xm + 11, y - 3); }
+    else { ctx.lineWidth = 1.5; seg(xm + 8, y - 4, xm + 8, y + 4); }
+  }
+  ctx.restore();
+}
+// Batterie avec sa protection : liaison de x0 à la batterie (centre xBatt), protection commune ou une par branche.
+// Renvoie l'ordonnée sous le dessin (pour placer le libellé de la batterie).
+// etiquette : « haut » (au-dessus de la liaison) ou « bas » ; avec une protection par branche, toujours sous la dernière branche.
+const hauteurBranchesBatterie = (pb, s) => { if (!pb || !pb.parBranche) return 0; const n = Math.min(pb.nb, 4), sB = Math.max(9, Math.round(s * 0.5)); return ((n - 1) * (sB * 2 + 10)) / 2; };
+function drawBatterieProtegee(ctx, { x0, xBatt, y, s, pb, line, etiquette = "haut", xEtiquette = null }) {
+  const texte = (t, x, yy, align = "left") => { ctx.save(); ctx.font = `9px ${SCHEMA_POLICE}`; ctx.fillStyle = "#5B6B7D"; ctx.textAlign = align; ctx.textBaseline = "middle"; ctx.fillText(t, x, yy); ctx.restore(); };
+  if (!pb || !pb.parBranche) {
+    line(x0, y, xBatt - s - 2, y);
+    drawBatterie(ctx, xBatt, y, s);
+    if (!pb) return y + s + 14;
+    const xm = Math.round((x0 + xBatt - s - 2) / 2);
+    drawProtectionBatterie(ctx, xm, y, pb.type);
+    if (etiquette === "bas") { const y0 = y + Math.round(s * 0.9) + 6; pb.lignes.forEach((t, i) => texte(t, xEtiquette ?? xm - 14, y0 + i * 10)); return Math.max(y + s + 14, y0 + pb.lignes.length * 10); }
+    pb.lignes.forEach((t, i) => texte(t, xm - 14, y - s - 14 + i * 10 - (pb.lignes.length - 2) * 10));
+    return y + s + 14;
+  }
+  const n = Math.min(pb.nb, 4), sB = Math.max(9, Math.round(s * 0.5)), pas = sB * 2 + 10;
+  const ys = Array.from({ length: n }, (_, i) => Math.round(y + (i - (n - 1) / 2) * pas));
+  const xc = x0 + 24, xFinB = xBatt - sB - 2, xm = Math.round((xc + xFinB) / 2);
+  line(x0, y, xc, y); line(xc, ys[0], xc, ys[n - 1]);
+  ys.forEach((yy) => { line(xc, yy, xFinB, yy); drawProtectionBatterie(ctx, xm, yy, pb.type); drawBatterie(ctx, xBatt, yy, sB); });
+  let yBas = ys[n - 1] + sB + 10;
+  const lignes = [...pb.lignes, ...(pb.nb > n ? [`${pb.nb} branches (${n} dessinées)`] : [])];
+  lignes.forEach((t) => { texte(t, xc + 4, yBas); yBas += 10; });
+  return yBas + 4;
+}
 function drawBatterie(ctx, cx, cy, s) {
   ctx.strokeStyle = SCHEMA_SYMBOLE; ctx.lineWidth = 2.4; ctx.lineCap = "round";
   const xs = [cx - s, cx - s * 0.33, cx + s * 0.33, cx + s];
@@ -27687,6 +27824,7 @@ function modulesEquipement(eq) {
     reserve,
     puissance: numOf(eq.identification.puissanceParModule),
     batteriesCommunes: eq.identification.batteriesModules !== "Indépendantes par module",
+    protBatt: eq.identification.batteriesModules !== "Indépendantes par module" ? protectionBatterieSchema(eq) : null,
   };
 }
 // Mise en page des colonnes de modules dans un synoptique.
@@ -27695,8 +27833,8 @@ function dispositionModulesSchema(info, { x0 = 78, avecChargeur = false } = {}) 
   const pas = info.batteriesCommunes ? 86 : 108;
   const xs = Array.from({ length: nAff }, (_, i) => x0 + pas / 2 + i * pas);
   const xFin = x0 + nAff * pas;
-  const xBattCommune = xFin + (avecChargeur ? 92 : 46);
-  return { nAff, pas, xs, xFin, xBattCommune, xDroite: info.batteriesCommunes ? xBattCommune + 34 : xFin };
+  const xBattCommune = xFin + (avecChargeur ? 92 : 46) + (info.protBatt ? 48 : 0);
+  return { nAff, pas, xs, xFin, xBattCommune, xDroite: info.batteriesCommunes ? xBattCommune + (info.protBatt ? 90 : 34) : xFin }; // place du libellé « Batterie commune (n branches) »
 }
 // Dessine les modules en parallèle entre un jeu de barres d'entrée (yHaut) et un jeu de barres de sortie.
 // Chaque module : redresseur (+ onduleur pour un onduleur), état coloré, redondant en vert pointillé.
@@ -27767,9 +27905,11 @@ function dessinerModulesSchema(ctx, info, disp, { yHaut, avecOnduleur, avecCharg
     } else {
       line(busD, yBus, disp.xBattCommune - 22, yBus);
     }
-    if (avecChargeur) drawIconChargeur(ctx, disp.xBattCommune - 72, yBus - 15, 40, 30);
+    const pbM = info.protBatt;
+    if (avecChargeur) drawIconChargeur(ctx, disp.xBattCommune - 72 - (pbM ? 48 : 0), yBus - 15, 40, 30);
+    if (pbM) { const xm = disp.xBattCommune - 22 - 24; drawProtectionBatterie(ctx, xm, yBus, pbM.type); pbM.lignes.forEach((t, i) => texte(t, xm - 30, yBus + 24 + i * 10, "#5B6B7D", "9px", "left")); }
     drawBatterie(ctx, disp.xBattCommune, yBus, 20);
-    texte("Batterie commune", disp.xBattCommune, yBus + 32, "#3E4A5C", "11px");
+    texte(pbM && pbM.nb > 1 ? `Batterie commune (${pbM.nb} branches)` : "Batterie commune", disp.xBattCommune, yBus + (pbM ? 54 : 32), "#3E4A5C", "11px");
   } else {
     texte(`Batteries indépendantes (une par module)`, disp.xs[0] - 28, yBas + 14, SCHEMA_SYMBOLE, "9.5px", "left");
   }
@@ -27945,12 +28085,10 @@ function genererSchemaOnduleur(eq, eqsSite = null) {
         line(cxM, yBatt, xChargeur, yBatt);
         drawIconChargeur(ctx, xChargeur - chW / 2, yBatt - chH / 2, chW, chH);
         ctx.fillStyle = "#5B6B7D"; ctx.font = "9px " + SCHEMA_POLICE; ctx.textAlign = "center"; ctx.fillText("Chargeur", xChargeur, yBatt + chH / 2 + 12);
-        line(xChargeur + chW / 2, yBatt, xBatt - 26, yBatt);
-      } else {
-        line(cxM, yBatt, xBatt - 26, yBatt);
       }
-      drawBatterie(ctx, xBatt, yBatt, 24);
-      label("Batterie", xBatt, yBatt + 42, "#3E4A5C", "12px " + SCHEMA_POLICE);
+      const pbOnd = protectionBatterieSchema(eq);
+      const yLibBatt = drawBatterieProtegee(ctx, { x0: avecChargeur ? cxM + 55 + 23 : cxM, xBatt, y: yBatt, s: 24, pb: pbOnd, line });
+      label(pbOnd && !pbOnd.parBranche && pbOnd.nb > 1 ? `Batterie (${pbOnd.nb} branches)` : "Batterie", xBatt, Math.max(yBatt + 42, yLibBatt + 12), "#3E4A5C", "12px " + SCHEMA_POLICE);
 
       // Onduleur
       y += depthRed + LABEL_MARGIN + 6;
@@ -28079,7 +28217,8 @@ function genererSchemaRedresseurChargeur(eq) {
     const regime = (k) => (r[k] === "Monophasé" ? "1~" : "3~");
     const infoModules = modulesEquipement(eq);
     const dispModules = infoModules ? dispositionModulesSchema(infoModules, { x0: 120 }) : null;
-    const w = dispModules ? Math.max(440, dispModules.xDroite + 40) : 440, h = 430 + (infoModules ? 80 : 0);
+    const pbR = infoModules ? null : protectionBatterieSchema(eq), extraBranches = pbR && pbR.parBranche ? Math.round(hauteurBranchesBatterie(pbR, 22)) + 34 : 0;
+    const w = dispModules ? Math.max(440, dispModules.xDroite + 40) : 440, h = 430 + (infoModules ? 80 : 0) + extraBranches;
     const { canvas, ctx } = canevasSchema(w, h);
     ctx.font = "13px " + SCHEMA_POLICE; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     const line = (x1, y1, x2, y2) => { ctx.strokeStyle = SCHEMA_TRAIT; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); };
@@ -28114,12 +28253,12 @@ function genererSchemaRedresseurChargeur(eq) {
       ctx.fillStyle = "#5B6B7D"; ctx.font = "12px " + SCHEMA_POLICE; etiquetteSchema(ctx, "Redresseur / Chargeur", cx, y - boxDepth(redW, bh) - LABEL_MARGIN);
       drawIconRedresseur(ctx, cx - redW / 2, y, redW, bh);
       // Sortie continue : la batterie est raccordée au milieu de la barre qui descend vers l'utilisation.
-      const yBatt = y + bh + 40; yFin = yBatt + 40;
+      const yBatt = y + bh + 40 + (extraBranches ? Math.round(hauteurBranchesBatterie(pbR, 22)) : 0); yFin = yBatt + 40 + extraBranches;
       line(cx, y + bh, cx, yFin);
       arrowDown(cx, yFin);
-      line(cx, yBatt, cx + 48, yBatt);
-      drawBatterie(ctx, cx + 70, yBatt, 22);
-      ctx.font = "11px " + SCHEMA_POLICE; ctx.fillStyle = "#3E4A5C"; ctx.fillText("Batterie (floating)", cx + 70, yBatt + 36);
+      const xBattR = pbR ? cx + 150 : cx + 70;
+      const yLibR = drawBatterieProtegee(ctx, { x0: cx, xBatt: xBattR, y: yBatt, s: 22, pb: pbR, line, etiquette: "bas", xEtiquette: cx + 8 });
+      ctx.font = "11px " + SCHEMA_POLICE; ctx.fillStyle = "#3E4A5C"; ctx.fillText(pbR && !pbR.parBranche && pbR.nb > 1 ? `Batterie (floating, ${pbR.nb} branches)` : "Batterie (floating)", xBattR, pbR && !pbR.parBranche ? yBatt + 36 : Math.max(yBatt + 36, yLibR + 8));
       ctx.font = "13px " + SCHEMA_POLICE; pastilleSchema(ctx, "RS", cx, yFin + 18);
       libelleSousRepere(ctx, "Utilisation continue", cx, yFin + 18);
     }
@@ -28636,7 +28775,7 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
     if (im) elements.push(new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { before: 0, after: 80 }, children: [im] }));
   }
   if (TYPES_SERRURES.includes(eq.type) && (eq.serrures || []).some((sr) => cleSerrure(sr.cle))) {
-    const rowsS = (eq.serrures || []).filter((sr) => cleSerrure(sr.cle)).map((sr) => [`Clé ${String(sr.cle).trim()} — ${sr.organe || "organe non précisé"}`, [`clé ${String(sr.etat || "—").toLowerCase()} en exploitation`, sr.marque && `serrure ${sr.marque}`, sr.numero && `n° ${sr.numero}`, cleSerrure(sr.lieeA) && `liée à la clé ${String(sr.lieeA).trim()} (${String(sr.liaison || "Anneau soudé").toLowerCase()})`, sr.controle && `contrôle : ${String(sr.controle).toLowerCase()}`, sr.observation].filter(Boolean).join(" · ")]);
+    const rowsS = (eq.serrures || []).filter((sr) => cleSerrure(sr.cle)).map((sr) => [`Clé ${String(sr.cle).trim()} — ${sr.organe || "organe non précisé"}`, [`clé ${String(sr.etat || "—").toLowerCase()} en exploitation`, sr.marque && `serrure ${sr.marque}`, sr.numero && `n° ${sr.numero}`, cleSerrure(sr.lieeA) && `liée à la clé ${String(sr.lieeA).trim()} (${String(sr.liaison || "Anneau soudé").toLowerCase()})`, String(sr.horsApp || "").trim() && `serrure associée : ${String(sr.horsApp).trim()}${sr.horsAppOrgane ? `, ${sr.horsAppOrgane.toLowerCase()}` : ""} (clé ${String(sr.horsAppEtat || etatHorsAppDefaut(sr)).toLowerCase()})`, sr.controle && `contrôle : ${String(sr.controle).toLowerCase()}`, sr.observation].filter(Boolean).join(" · ")]);
     const tS = docxFieldTable(rowsS);
     if (tS) elements.push(new DOCX.Paragraph({ keepNext: true, spacing: { before: 120, after: 60 }, children: [new DOCX.TextRun({ text: "Interverrouillage — serrures et clés", bold: true, size: 18, color: DOCX_BLUE })] }), tS);
   }
@@ -30115,7 +30254,7 @@ function genererSynoptiqueInstallation(site) {
 function docxChainesInterverrouillage(site) {
   const ch = chainesInterverrouillage(site.equipements || []);
   if (!ch.length) return [];
-  const rows = ch.map((c) => [`${c.cles.length > 1 ? "Clés" : "Clé"} ${c.libelle}`, c.serrures.map((x) => `${nomEqSerrure(x.eq)} (${String(x.sr.organe || "—").toLowerCase()}, clé ${String(x.sr.etat || "—").toLowerCase()})`).join(" → ") + (c.alertes.length ? ` — à vérifier : ${c.alertes.join(" ; ")}` : "")]);
+  const rows = ch.map((c) => [`${c.cles.length > 1 ? "Clés" : "Clé"} ${c.libelle}`, c.serrures.map((x) => `${nomEqSerrure(x.eq)}${x.eq.externe ? " [hors application]" : ""} (${String(x.sr.organe || "—").toLowerCase()}, clé ${String(x.sr.etat || "—").toLowerCase()})`).join(" → ") + (c.alertes.length ? ` — à vérifier : ${c.alertes.join(" ; ")}` : "")]);
   const t = docxFieldTable(rows);
   return t ? [new DOCX.Paragraph({ keepNext: true, spacing: { before: 240, after: 80 }, children: [new DOCX.TextRun({ text: "Chaînes d'interverrouillage (état des clés en exploitation normale)", bold: true, size: 20, color: DOCX_BLUE })] }), t] : [];
 }
@@ -30242,6 +30381,83 @@ function dessinerSurcoucheConsignation(ctx, g, cons) {
     if (r.chaine && r.chaine.yDG !== undefined) dessinerCadenas(ctx, x + 10, r.chaine.yDG + 50, COUL_CONSIGNATION.off);
   });
 }
+// ===== Séquence de manœuvre déduite des serrures et clés =====
+// Chaque serrure « prisonnière / libre » libère sa clé quand on manœuvre l'organe ; chaque serrure « absente » demande la clé.
+// On part de la cellule, on manœuvre ce qui est possible (appareil, sectionneurs, puis terre), et on suit les clés libérées.
+const rangOrganeSequence = (o) => (/principal|débroch|ouverture/i.test(o) ? 0 : /sectionneur de ligne/i.test(o) ? 1 : /sectionneur aval/i.test(o) ? 2 : /terre/i.test(o) ? 3 : 9);
+function actionOrganeSequence(eq, org) {
+  if (/terre/i.test(org)) {
+    let deux = false;
+    try { deux = !eq.externe && TYPES_CELLULES_HTA.includes(eq.type) && topologieCellule(eq).org.includes("ST_AM") && topologieCellule(eq).org.includes("ST"); } catch (e) { deux = false; }
+    return deux ? "fermer les sectionneurs de terre amont puis aval" : "fermer le sectionneur de terre";
+  }
+  if (/sectionneur de ligne/i.test(org)) return "ouvrir le sectionneur de ligne";
+  if (/sectionneur aval/i.test(org)) return "ouvrir le sectionneur aval";
+  if (/débroch/i.test(org)) return "ouvrir et débrocher le disjoncteur";
+  if (/ouverture de l'interrupteur/i.test(org)) return "ouvrir l'interrupteur";
+  return /Disjoncteur/.test(eq.type) ? "ouvrir le disjoncteur" : /Contacteur/.test(eq.type) ? "ouvrir le contacteur" : eq.externe ? "ouvrir l'appareil principal" : "ouvrir l'interrupteur";
+}
+function sequenceParCles(depart, chaines, { libres, libere, nomCle, exclus = new Set(), nomEq }) {
+  const parEq = new Map();
+  chaines.forEach((c) => c.serrures.forEach(({ eq, sr }) => {
+    const org = String(sr.organe || "");
+    if (exclus.has(eq.id) || rangOrganeSequence(org) > 3) return; // accès (panneau, porte, transformateur) : traités à part
+    if (!parEq.has(eq.id)) parEq.set(eq.id, { eq, organes: new Map() });
+    const E = parEq.get(eq.id);
+    if (!E.organes.has(org)) E.organes.set(org, { besoin: [], libere: [] });
+    E.organes.get(org)[presenteSerrure(sr) ? "libere" : "besoin"].push(sr);
+  }));
+  const etapes = [], cles = new Set(), notes = [];
+  if (!parEq.has(depart.id)) return { etapes, cles, notes, terreFaite: false };
+  const visites = [depart.id], faits = new Set(), vat = new Set();
+  let courant = depart.id, quitte = false, terreFaite = false;
+  const tient = (sr) => libres.has(cleSerrure(sr.cle));
+  const majuscule = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  for (let tour = 0; tour < 40; tour++) {
+    let progres = false;
+    for (const id of [...visites]) {
+      const E = parEq.get(id);
+      const orgs = [...E.organes.entries()].sort((a, b) => rangOrganeSequence(a[0]) - rangOrganeSequence(b[0]));
+      for (const [org, o] of orgs) {
+        const cle = id + "|" + org;
+        if (faits.has(cle) || !o.besoin.every(tient)) continue;
+        const terre = /terre/i.test(org);
+        if (terre && orgs.some(([o2]) => rangOrganeSequence(o2) < 3 && !faits.has(id + "|" + o2))) continue; // appareil et sectionneurs ouverts avant la terre
+        faits.add(cle); progres = true;
+        if (id !== courant) { quitte = true; courant = id; }
+        const pre = quitte ? `${nomEq(E.eq)} : ` : "";
+        if (terre && !vat.has(id)) { etapes.push(`${pre}vérifier l'absence de tension.`.replace(/^./, (c) => c.toUpperCase())); vat.add(id); }
+        const avec = o.besoin.map((sr) => nomCle(sr.cle));
+        const action = actionOrganeSequence(E.eq, org);
+        const lib = o.libere.map((sr) => nomCle(sr.cle));
+        const sujet = action.replace(/^(ouvrir et débrocher|ouvrir|fermer) /, "").replace(/ amont puis aval$/, "");
+        const corps = `${avec.length ? `avec la clé ${avec.join(" et ")}, ${terre ? "" : "déverrouiller et "}` : ""}${action}${lib.length ? ` ; récupérer la clé ${lib.join(" et ")} : ${sujet} ${/^les /.test(sujet) ? "sont verrouillés" : "est verrouillé"} ${terre ? "fermé" : "ouvert"}${/^les /.test(sujet) ? "s" : ""}` : ""}.`;
+        etapes.push(pre ? pre + corps : majuscule(corps));
+        o.besoin.forEach((sr) => { libres.delete(cleSerrure(sr.cle)); cles.add(cleSerrure(sr.cle)); });
+        o.libere.forEach((sr) => { libere(sr.cle); cles.add(cleSerrure(sr.cle)); });
+        if (terre && id === depart.id) terreFaite = true;
+        // équipements où la clé libérée est attendue
+        o.libere.forEach((sr) => parEq.forEach((E2, id2) => { if (!visites.includes(id2) && [...E2.organes.values()].some((x) => x.besoin.some(tient))) visites.push(id2); }));
+      }
+    }
+    if (!progres) {
+      // bloqué : aller chercher une clé attendue là où elle est prisonnière
+      let ajout = false;
+      for (const id of visites) for (const [org, o] of parEq.get(id).organes) {
+        if (ajout || faits.has(id + "|" + org)) continue;
+        o.besoin.filter((sr) => !tient(sr)).forEach((sr) => parEq.forEach((E2, id2) => {
+          if (!ajout && !visites.includes(id2) && [...E2.organes.values()].some((x) => x.libere.some((s2) => cleSerrure(s2.cle) === cleSerrure(sr.cle)))) { visites.push(id2); ajout = true; }
+        }));
+      }
+      if (!ajout) break;
+    }
+  }
+  visites.forEach((id) => parEq.get(id).organes.forEach((o, org) => {
+    if (faits.has(id + "|" + org)) return;
+    o.besoin.filter((sr) => !tient(sr)).forEach((sr) => notes.push(`Clé ${nomCle(sr.cle)} nécessaire pour ${actionOrganeSequence(parEq.get(id).eq, org)} (${nomEq(parEq.get(id).eq)}) : libérée par aucune étape — vérifier la chaîne de clés.`));
+  }));
+  return { etapes, cles, notes, terreFaite };
+}
 // ===== Fiche de manœuvre (ordre de service à afficher sur la cellule) =====
 // Procédure générée à partir des liens saisis (cellule → transformateur → disjoncteur BT d'arrivée) et des serrures / clés.
 function procedureManoeuvre(eq, eqs, locaux = []) {
@@ -30275,8 +30491,19 @@ function procedureManoeuvre(eq, eqs, locaux = []) {
   // 2. Cellule HTA
   horsTension.push(`Aller à la cellule ${nomCell}${local ? ` — ${local}` : ""}.`);
   const sTerre = serrCell.filter((sr) => /terre/i.test(sr.organe || ""));
-  sTerre.filter((sr) => libres.has(cleSerrure(sr.cle))).forEach((sr) => horsTension.push(`Placer la clé ${nomCle(sr.cle)} dans la serrure.`));
   const fam = topo.famille || "";
+  // Cellule dont l'appareil ou les sectionneurs portent des serrures : procédure déduite de la chaîne de clés.
+  const clesSequence = new Set();
+  const parCles = serrCell.some((sr) => /principal|sectionneur de ligne|sectionneur aval/i.test(sr.organe || ""));
+  if (parCles) {
+    const nomEq = (e) => (e.externe ? nomEqSerrure(e) : `${e.identification?.repere || e.type}${(locaux.find((l) => l.id === e.localId) || {}).nom ? " — " + locaux.find((l) => l.id === e.localId).nom : ""}`);
+    const seq = sequenceParCles(eq, chainesSite, { libres, libere, nomCle, exclus: new Set([dj && dj.id, tr && tr.id].filter(Boolean)), nomEq });
+    horsTension.push(...seq.etapes);
+    seq.cles.forEach((k) => clesSequence.add(k));
+    notes.push(...seq.notes);
+    if (!seq.terreFaite && (topo.org.includes("ST") || topo.org.includes("ST_AM"))) { horsTension.push("Vérifier l'absence de tension."); horsTension.push(`${actionOrganeSequence(eq, "terre").replace(/^./, (c) => c.toUpperCase())}.`); }
+  } else {
+  sTerre.filter((sr) => libres.has(cleSerrure(sr.cle))).forEach((sr) => horsTension.push(`Placer la clé ${nomCle(sr.cle)} dans la serrure.`));
   if (/^DISJ/.test(fam)) {
     horsTension.push(`Ouvrir le disjoncteur${id.referenceDisjoncteur ? " " + id.referenceDisjoncteur : ""} de la cellule.`);
     if (topo.org.includes("DISJ_DEB")) horsTension.push("Débrocher le disjoncteur.");
@@ -30287,6 +30514,7 @@ function procedureManoeuvre(eq, eqs, locaux = []) {
   if (topo.org.includes("ST") || topo.org.includes("ST_AM")) {
     if (sTerre.length) sTerre.forEach((sr) => horsTension.push(`Déverrouiller et fermer le sectionneur de terre : la clé ${nomCle(sr.cle)} devient prisonnière.`));
     else horsTension.push("Fermer le sectionneur de terre.");
+  }
   }
   // 3. Accès au transformateur / à la charge
   const sPanneau = serrCell.filter((sr) => /câbles|cables|porte|grille/i.test(sr.organe || ""));
@@ -30312,7 +30540,7 @@ function procedureManoeuvre(eq, eqs, locaux = []) {
   const chaines = chainesSite;
   const traites = new Set([...cles(dj), ...serrCell, ...cles(tr)].map((sr) => cleSerrure(sr.cle)));
   chaines.filter((c) => c.serrures.some((x) => x.eq.id === eq.id)).forEach((c) => c.serrures.forEach((x) => {
-    if (x.eq.id === eq.id || (dj && x.eq.id === dj.id) || (tr && x.eq.id === tr.id)) return;
+    if (x.eq.id === eq.id || (dj && x.eq.id === dj.id) || (tr && x.eq.id === tr.id) || clesSequence.has(cleSerrure(x.sr.cle))) return;
     const loc = (locaux.find((l) => l.id === x.eq.localId) || {}).nom;
     notes.push(`${c.cles.length > 1 ? "Trousseau" : "Clé"} « ${c.libelle} » : également sur ${nomEqSerrure(x.eq)}${loc ? ` (${loc})` : ""} — ${String(x.sr.organe || "").toLowerCase()}, clé ${String(x.sr.etat || "").toLowerCase()} en exploitation.`);
   }));
@@ -30434,6 +30662,13 @@ async function generateFicheManoeuvreDocx(site, eq) {
 function BoutonFicheManoeuvre({ eq, allSites }) {
   const [enCours, setEnCours] = useState(false);
   const [erreur, setErreur] = useState("");
+  const [voir, setVoir] = useState(false);
+  const proc = useMemo(() => {
+    if (!voir) return null;
+    const site = (allSites || []).find((x) => (x.equipements || []).some((e) => e.id === eq.id));
+    const eqs = site ? site.equipements.map((e) => (e.id === eq.id ? eq : e)) : [eq];
+    try { return procedureManoeuvre(eq, eqs, (site && site.locaux) || []); } catch (e) { return null; }
+  }, [voir, eq, allSites]);
   if (!departCellule(eq) && !(eq.serrures || []).length) return null;
   const lancer = async () => {
     const site = (allSites || []).find((x) => (x.equipements || []).some((e) => e.id === eq.id));
@@ -30449,8 +30684,17 @@ function BoutonFicheManoeuvre({ eq, allSites }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
       <button onClick={lancer} disabled={enCours} style={btnGhost(BRAND.blue)}><FileText size={13} /> {enCours ? "Génération…" : "Fiche de manœuvre (Word)"}</button>
-      <span style={{ fontSize: 11.5, color: "#8B96A3" }}>Ordre de service à afficher sur la cellule : schéma, clés et procédure de consignation.</span>
+      <button onClick={() => setVoir(!voir)} style={btnGhost(BRAND.blue)}>{voir ? "Masquer la procédure" : "Voir la procédure"}</button>
+      <span style={{ fontSize: 11.5, color: "#8B96A3" }}>Ordre de service à afficher sur la cellule : schéma, clés et procédure de consignation. À comparer avec la fiche présente sur la cellule.</span>
       {erreur && <span style={{ fontSize: 12, color: "#C0392B" }}>{erreur}</span>}
+      {voir && proc && (
+        <div style={{ flexBasis: "100%", border: "1px solid #E2E6EB", borderRadius: 10, padding: "10px 12px", background: "#FAFBFC", fontSize: 12.5, color: "#1A1F26", lineHeight: 1.5 }}>
+          <div style={{ fontWeight: 700, marginBottom: 4 }}>Mise hors tension</div>
+          <ol style={{ margin: 0, paddingLeft: 22 }}>{proc.horsTension.map((t, i) => <li key={i}>{t}</li>)}</ol>
+          {proc.acces.length > 0 && <><div style={{ fontWeight: 700, margin: "8px 0 4px" }}>Accès</div><ol start={proc.horsTension.length + 1} style={{ margin: 0, paddingLeft: 22 }}>{proc.acces.map((t, i) => <li key={i}>{t}</li>)}</ol></>}
+          {proc.notes.length > 0 && <div style={{ marginTop: 8, fontSize: 11.5, color: "#5B6B7D" }}>{proc.notes.map((t, i) => <div key={i}>• {t}</div>)}</div>}
+        </div>
+      )}
     </div>
   );
 }
