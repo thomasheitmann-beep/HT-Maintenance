@@ -8441,7 +8441,8 @@ function mesureRealisee(item, value) {
   if (!(item.fields || []).some((d) => d.key === "realise")) return true;
   const r = (value && value.fields || {}).realise;
   if (r === "OUI") return true;
-  if (r === undefined || r === null || r === "") return controleRenseigne(item, value);
+  // « Mesure réalisée ? » vide : seules les valeurs saisies par le technicien comptent — pas les réglages pré-remplis (repère MΩ/kV…).
+  if (r === undefined || r === null || r === "") return controleRenseigne({ ...item, fields: (item.fields || []).filter((d) => !d.parametre) }, value);
   return false;
 }
 function controleACompleter(item, value) { return champsManquantsControle(item, value).length > 0; }
