@@ -4604,7 +4604,28 @@ const MESURE_ISOLEMENT_CELLULE = [
   C("hta_terre", "HTA - Terre", isolementFields("hta_terre_cellule", null, true)),
   C("entre_phases", "Entre phases", isolementFields("entre_phases_cellule", null, true)),
 ];
-function buildTransformateurSchema({ sec = false, classeIsolation = null, deuxSecondaires = false } = {}) {
+// Orion Italia TR-42 (centrale de température de transformateur sec, notice TR-42 FM / GBM du 04/12/2020) : 3 ou 4 sondes PT100
+// (In1–In3 enroulements, In4 circuit magnétique), relais L1 alarme, L2 déclenchement, FAN ventilation (marche H / arrêt L), FAULT.
+const estCentraleTR42 = (eq) => /TR-?42/i.test(String((((eq && eq.controles && eq.controles.relais_protection) || {}).type_relais || {}).fields?.valeur || ""));
+const OUI_NON_COURT = ["Oui", "Non"];
+const avecVentilTR42 = (f) => f.ventilation === "Oui";
+function itemsCentraleTR42() {
+  const tSondes = (n) => [F(`t${n}`, `In${n} — actuelle`, "°C"), F(`t${n}max`, `In${n} — maximum mémorisé`, "°C")];
+  return [
+    S("tr42_reglages", "Réglages relevés sur la centrale", [
+      F("nbSondes", "Nombre de sondes", null, ["3 sondes", "4 sondes"]),
+      F("seuilL1", "Seuil L1 — alarme", "°C"), F("seuilL2", "Seuil L2 — déclenchement", "°C"),
+      F("ventilation", "Ventilation raccordée", null, OUI_NON_COURT),
+      { ...F("fanH", "Ventilation — marche (H)", "°C"), visibleSi: avecVentilTR42 }, { ...F("fanL", "Ventilation — arrêt (L)", "°C"), visibleSi: avecVentilTR42 },
+      { ...F("in4Ventil", "In4 pour la ventilation", null, OUI_NON_COURT), visibleSi: avecVentilTR42 },
+      { ...F("exerciceHebdo", "Exercice hebdomadaire des ventilateurs", null, OUI_NON_COURT), visibleSi: avecVentilTR42 },
+    ]),
+    { ...C("tr42_temperatures", "Températures relevées par sonde", [...tSondes(1), ...tSondes(2), ...tSondes(3), ...tSondes(4)]), champsFacultatifs: true },
+    C("tr42_test_affichage", "Test d'affichage et des voyants (touche DISPLAY)", [F("resultat", "Résultat", null, OK_NOK)]),
+    C("tr42_fault", "Voyant et relais FAULT", [F("voyant", "Voyant FAULT à l'arrivée", null, ["Éteint", "Allumé"]), F("code", "Code affiché", null, ["Aucun", "Fcc", "Fco"])]),
+  ];
+}
+function buildTransformateurSchema({ sec = false, classeIsolation = null, deuxSecondaires = false, tr42 = false } = {}) {
   return {
     identification: [
       { key: "repere", label: "Repère / Nom de l'équipement" },
@@ -4658,14 +4679,16 @@ function buildTransformateurSchema({ sec = false, classeIsolation = null, deuxSe
       ]},
       { key: "relais_protection", title: "Contrôle du relais de protection", items: [
         C("type_relais", "Type", [F("valeur", "Sélection", null, sec
-          ? ["Sonde PT100", "PTC", "Ziehl TR250", "Ziehl TR440", "Ziehl TR600", "Ziehl-Abegg TS1000", "Schneider MB103", "AUTRE"]
+          ? ["Sonde PT100", "PTC", "Ziehl TR250", "Ziehl TR440", "Ziehl TR600", "Ziehl-Abegg TS1000", "Schneider MB103", "Orion Italia TR-42", "AUTRE"]
           : ["DGPT2", "DMCR", "BUCHHOLZ", "AUTRE", "MSF 220 VU (ZIEHL)", "MSF 220 K (ZIEHL)", "MSF 220 SE (ZIEHL)", "MSF 220 V (ZIEHL)", "C512 - C513 (ABB)"])]),
         ...(sec ? [] : [
           C("test_degagements_gazeux", "Test dégagements gazeux", [], ACTIONS_RELAIS_TRANSFORMATEUR),
           C("test_pression_excessive", "Test pression excessive", [F("valeur", "Valeur", "Bars")], ACTIONS_RELAIS_TRANSFORMATEUR),
         ]),
-        C("test_defaut_temp_t1", "Test défaut temp T1", [F("valeur", "Valeur", "°C")], ACTIONS_RELAIS_TRANSFORMATEUR),
-        C("test_defaut_temp_t2", "Test défaut temp T2", [F("valeur", "Valeur", "°C")], ACTIONS_RELAIS_TRANSFORMATEUR),
+        ...(sec && tr42 ? itemsCentraleTR42() : []),
+        C("test_defaut_temp_t1", sec && tr42 ? "Essai du relais L1 — alarme" : "Test défaut temp T1", [F("valeur", "Valeur", "°C")], ACTIONS_RELAIS_TRANSFORMATEUR),
+        C("test_defaut_temp_t2", sec && tr42 ? "Essai du relais L2 — déclenchement" : "Test défaut temp T2", [F("valeur", "Valeur", "°C")], ACTIONS_RELAIS_TRANSFORMATEUR),
+        ...(sec && tr42 ? [C("tr42_test_ventilation", "Test de la ventilation (touche FAN)", [F("resultat", "Démarrage des ventilateurs", null, OK_NOK)])] : []),
       ]},
       { key: "rapport_transformation", title: "Rapport de transformation et résistances d'enroulement", items: [
         C("rapport_par_phase", "Rapport de transformation" + (deuxSecondaires ? " — Secondaire 1" : ""), [F("l1", "L1"), F("l2", "L2"), F("l3", "L3")]),
@@ -4886,7 +4909,7 @@ const SCHEMAS = {
       ]},
       { key: "electriques", title: "Contrôles électriques", items: [
         C("contacts_auxiliaires", "Contacts auxiliaires"),
-        { ...C("resistances_contacts", "Résistances des contacts", CHAMPS_CONTACTS_PAR_PHASE), optionnel: true },
+        C("resistances_contacts", "Résistances des contacts", CHAMPS_CONTACTS_PAR_PHASE), // obligatoire : « à compléter » tant que non mesurée
         C("verif_unite_controle", "Vérification unité de contrôle"),
         C("tension_aux_unite", "Tension auxiliaire de l'unité de contrôle", [F("tension", "Tension", "V", LISTE_TENSION_ORGANES), F("type", "Type", null, LISTE_TYPE_ORGANES)]),
         C("signalisation", "Signalisation"),
@@ -4953,7 +4976,7 @@ const SCHEMAS = {
       ]},
       { key: "electriques", title: "Contrôles électriques", items: [
         C("contacts_auxiliaires", "Contacts auxiliaires"),
-        { ...C("resistances_contacts", "Résistances des contacts", CHAMPS_CONTACTS_PAR_PHASE), optionnel: true },
+        C("resistances_contacts", "Résistances des contacts", CHAMPS_CONTACTS_PAR_PHASE), // obligatoire : « à compléter » tant que non mesurée
         C("verif_unite_controle", "Vérification unité de contrôle"),
         C("tension_aux_unite", "Tension auxiliaire de l'unité de contrôle"),
         C("signalisation", "Signalisation"),
@@ -5525,7 +5548,7 @@ function getSchemaBase(eq) {
     const r = (eq.controles && eq.controles.regimes_reseaux) || {};
     return buildInverseurSchema({ source1Mono: r.source1 === "Monophasé", source2Mono: r.source2 === "Monophasé", utilisationMono: r.utilisation === "Monophasé" });
   }
-  if (eq.type === "Transformateur") return buildTransformateurSchema({ sec: eq.identification?.typeIsolation === "Sec (résine/enrobé)", classeIsolation: eq.identification?.classeIsolation, deuxSecondaires: eq.identification?.deuxEnroulementsSecondaires === "Oui" });
+  if (eq.type === "Transformateur") return buildTransformateurSchema({ sec: eq.identification?.typeIsolation === "Sec (résine/enrobé)", classeIsolation: eq.identification?.classeIsolation, deuxSecondaires: eq.identification?.deuxEnroulementsSecondaires === "Oui", tr42: estCentraleTR42(eq) });
   if (eq.type === "Interrupteur HTA") return buildInterrupteurHTASchema({ avecRelais: eq.identification?.presenceRelais === "Oui" });
   if (eq.type === "Interrupteur Fusible HTA") return buildInterrupteurFusibleHTASchema({ avecRelais: eq.identification?.presenceRelais === "Oui" });
   // Bilan de puissance : écrans de mesure adaptés au régime (triphasé / monophasé) du point de mesure.
@@ -6275,6 +6298,13 @@ function siteExportWarnings(site) {
       if (refR.majoriteHors) w.push(`${nomEq} : plus de la moitié des blocs hors tolérance — ${refR.base === "floating" ? "relevé à vérifier" : "référence du relevé à vérifier (renseigner la tension de floating et le nombre de blocs par branche)"}`);
       const sus = ents.filter((e) => elementBatterieStatus(e.fields.tension, moyenneReferenceBatterie(ents.map((x) => numOf(x.fields.tension)).filter((v) => v !== null), cfg.toleranceBasse, cfg.toleranceHaute), cfg.toleranceBasse, cfg.toleranceHaute) === "suspect");
       if (sus.length) w.push(`${nomEq} : tension${sus.length > 1 ? "s" : ""} de bloc impossible${sus.length > 1 ? "s" : ""} (${sus.map((e) => `${e.label} : ${e.fields.tension} V`).join(", ")}) — saisie à vérifier, non retenue${sus.length > 1 ? "s" : ""} dans le rapport`);
+    }
+    // Centrale TR-42 : la centrale interdit L1 > L2 et L > H — une saisie inverse est une erreur de relevé.
+    if (eq.type === "Transformateur" && estCentraleTR42(eq)) {
+      const rg = ((eq.controles.relais_protection || {}).tr42_reglages || {}).fields || {};
+      const a = numOf(rg.seuilL1), b = numOf(rg.seuilL2), h = numOf(rg.fanH), l = numOf(rg.fanL);
+      if (a !== null && b !== null && a > b) w.push(`${nomEq} : centrale TR-42 — seuil d'alarme L1 (${a} °C) supérieur au seuil de déclenchement L2 (${b} °C) : relevé à vérifier (la centrale ne l'accepte pas)`);
+      if (rg.ventilation === "Oui" && h !== null && l !== null && l > h) w.push(`${nomEq} : centrale TR-42 — seuil d'arrêt de la ventilation L (${l} °C) supérieur au seuil de marche H (${h} °C) : relevé à vérifier`);
     }
     // Protection « par branche » sur une batterie à une seule branche
     {
@@ -9118,9 +9148,10 @@ const ETAT_COULEURS_SAISIE = {
 // Un contrôle est « renseigné » dès qu'une mesure (hors listes et calculs) est saisie.
 function controleRenseigne(item, value) {
   const f = (value && value.fields) || {};
-  return (item.fields || []).some((d) => !d.hidden && !d.compute && !d.options && d.key !== "realise" && f[d.key] !== undefined && f[d.key] !== null && String(f[d.key]).trim() !== "");
+  // Les réglages pré-remplis (seuils, écarts admis, repères — champs « parametre ») ne sont pas une saisie du technicien.
+  return (item.fields || []).some((d) => !d.hidden && !d.compute && !d.options && !d.parametre && d.key !== "realise" && f[d.key] !== undefined && f[d.key] !== null && String(f[d.key]).trim() !== "");
 }
-function controleAvecMesures(item) { return (item.fields || []).some((d) => !d.hidden && !d.compute && !d.options && d.key !== "realise"); }
+function controleAvecMesures(item) { return (item.fields || []).some((d) => !d.hidden && !d.compute && !d.options && !d.parametre && d.key !== "realise"); }
 // Caractéristiques recopiées d'un contrôle à l'autre (ex. fusibles installés → fusibles de rechange) : pas les mesures, ni l'année.
 const CLES_RECOPIE_CARACTERISTIQUES = ["fabricant", "modele", "un", "unUnite", "in", "inUnite", "reference", "referenceLibre", "dureeVieConstructeur"];
 function ControlRow({ item, value, onChange, idPrefix, toleranceOverride, valeursSection }) {
@@ -9217,7 +9248,7 @@ function ControlRow({ item, value, onChange, idPrefix, toleranceOverride, valeur
     return { cle: f.key, titre: f.label, seuil, vide, etat: seuil || vide ? null : fieldValidState(f.key), texte: seuil ? `seuil ${txt}` : `${libelleCourtCalcul(f.label)} ${txt}` };
   }).filter((p) => !(p.seuil && p.vide));
   incoherencesGroupesPhases(groupes, fields, entetesPhases).forEach((x) => pastilles.push({ cle: "coh-" + x.cle, titre: "Écart anormal entre phases : vérifier la saisie", seuil: false, vide: false, etat: "warning", texte: x.texte }));
-  const champsMesures = [...groupes.flatMap((g) => g.cellules.filter((f) => f && !f.compute)), ...autres.filter((f) => !f.compute && !f.options && f.key !== "realise")];
+  const champsMesures = [...groupes.flatMap((g) => g.cellules.filter((f) => f && !f.compute && !f.parametre)), ...autres.filter((f) => !f.compute && !f.options && !f.parametre && f.key !== "realise")];
   // Une référence pré-remplie depuis le catalogue constructeur n'est pas une saisie : le contrôle reste ouvert.
   const rempli = champsMesures.some((f) => { const v = fields[f.key]; if (f.key === "reference" && fields.referenceAuto != null && String(v) === String(fields.referenceAuto)) return false; return v !== undefined && v !== null && String(v).trim() !== ""; });
   const repliable = dense && value.etat !== undefined;
@@ -10517,7 +10548,6 @@ function GradinsPanel({ eq, update, idPrefix }) {
     <Card style={{ marginBottom: 14 }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
         <SectionTitle>Gradins</SectionTitle>
-        <button onClick={addEntry} style={btnGhost(BRAND.blue)}><Plus size={13} /> Ajouter un gradin</button>
       </div>
       {entries.length === 0 ? (
         <div style={{ textAlign: "center", padding: 18, color: "#8B96A3", fontSize: 12.5, border: "1px dashed #D8DEE5", borderRadius: 10 }}>Aucun gradin</div>
@@ -10701,6 +10731,7 @@ function GradinsPanel({ eq, update, idPrefix }) {
           })}
         </div>
       )}
+      <div style={{ marginTop: 10 }}><button onClick={addEntry} style={btnGhost(BRAND.blue)}><Plus size={13} /> Ajouter un gradin</button></div>{/* bouton d'ajout en bas de la liste : pas besoin de remonter */}
       <PuissanceBatterieCarte eq={eq} />
     </Card>
   );
@@ -10838,7 +10869,6 @@ function ElementsBatteriePanel({ eq, update, idPrefix }) {
             </button>
           )}
           <button onClick={regenerer} style={btnGhost(BRAND.blue)} title="Régénère les emplacements selon le nombre de branches / blocs déclaré"><RefreshCw size={13} /> Régénérer</button>
-          <button onClick={addEntry} style={btnGhost(BRAND.blue)}><Plus size={13} /> Ajouter</button>
         </div>
       </div>
 
@@ -10913,6 +10943,7 @@ function ElementsBatteriePanel({ eq, update, idPrefix }) {
           ))}
         </div>
       )}
+      <div style={{ marginTop: 10 }}><button onClick={addEntry} style={btnGhost(BRAND.blue)}><Plus size={13} /> Ajouter</button></div>{/* bouton d'ajout en bas de la liste : pas besoin de remonter */}
     </Card>
   );
 }
@@ -10931,7 +10962,6 @@ function DynamicListPanel({ title, entries, onChange, typeOptions, fieldDefs, wi
     <Card style={{ marginBottom: 14 }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
         <SectionTitle>{title}</SectionTitle>
-        <button onClick={addEntry} style={btnGhost(BRAND.blue)}><Plus size={13} /> Ajouter</button>
       </div>
       {entries.length === 0 ? (
         <div style={{ textAlign: "center", padding: 18, color: "#8B96A3", fontSize: 12.5, border: "1px dashed #D8DEE5", borderRadius: 10 }}>Aucun élément</div>
@@ -10978,6 +11008,7 @@ function DynamicListPanel({ title, entries, onChange, typeOptions, fieldDefs, wi
           })}
         </div>
       )}
+      <div style={{ marginTop: 10 }}><button onClick={addEntry} style={btnGhost(BRAND.blue)}><Plus size={13} /> Ajouter</button></div>{/* bouton d'ajout en bas de la liste : pas besoin de remonter */}
     </Card>
   );
 }
@@ -15028,7 +15059,6 @@ function ParametrageRelaisPanel({ eq, update, idPrefix, locaux = [], allSites = 
             contexte={`Photo d'écran, de la face avant ou d'un export de paramétrage d'un relais de protection${eq.identification?.referenceRelais ? " " + eq.identification.referenceRelais : ""}. Relever chaque seuil de protection actif (max de I phase I>, I>>, terre Io>, Io>>, tension, fréquence…) dans l'ordre : fonction (choisir le libellé ANSI correspondant), réglage (en A primaires si affiché, sinon la valeur telle qu'affichée), courbe, TMS, temporisation et son unité. Ne rien inventer : laisser vide ce qui n'est pas lisible.`}
             onAppliquer={(patch) => setSeuils(appliquerLectureParametrage(seuils, patch))} compact />
           <BoutonImportReglagesSepam eq={eq} update={update} />
-          <button onClick={addSeuil} style={btnGhost(BRAND.amber)}><Plus size={13} /> Ajouter un seuil</button>
         </div>
       </div>
       {(alertesCoherence.length > 0 || changements.length > 0) && (
@@ -15101,6 +15131,7 @@ function ParametrageRelaisPanel({ eq, update, idPrefix, locaux = [], allSites = 
           })}
         </div>
       )}
+      <div style={{ marginTop: 10 }}><button onClick={addSeuil} style={btnGhost(BRAND.amber)}><Plus size={13} /> Ajouter un seuil</button></div>{/* bouton d'ajout en bas de la liste : pas besoin de remonter */}
     </Card>
   );
 }
@@ -17634,7 +17665,6 @@ function SerruresPanel({ eq, update, allEquipements = [] }) {
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
         <SectionTitle>Interverrouillage — serrures et clés</SectionTitle>
         <datalist id={"cles-site-" + eq.id}>{[...new Set([...clesRattachees, ...chaines.flatMap((c) => c.cles)])].map((k) => <option key={k} value={k} />)}</datalist>
-        <button onClick={() => set([...liste, { id: uid(), cle: "", organe: organes[0], marque: "", numero: "", etat: "Prisonnière" }])} style={btnGhost(BRAND.blue)}><Plus size={13} /> Ajouter une serrure</button>
       </div>
       {propositions.length > 0 && (
         <div style={{ border: "1px solid #CFE0F3", background: "#F2F7FD", borderRadius: 10, padding: "8px 10px", marginBottom: 8 }}>
@@ -17685,6 +17715,7 @@ function SerruresPanel({ eq, update, allEquipements = [] }) {
           </div>
         );
       })}
+      <div style={{ marginTop: 10 }}><button onClick={() => set([...liste, { id: uid(), cle: "", organe: organes[0], marque: "", numero: "", etat: "Prisonnière" }])} style={btnGhost(BRAND.blue)}><Plus size={13} /> Ajouter une serrure</button></div>{/* bouton d'ajout en bas de la liste : pas besoin de remonter */}
     </Card>
   );
 }
@@ -19400,6 +19431,18 @@ function analyserAnomaliesEquipement(eq, contexte) {
       ajouter(`Batterie en service, le cos φ mesuré (${String(cos).replace(".", ",")}) reste sous la consigne du régulateur (${String(consigne).replace(".", ",")})${nbG !== null ? ` avec ${nbG} gradin${nbG > 1 ? "s" : ""} enclenché${nbG > 1 ? "s" : ""}` : ""} : la compensation ne suffit pas à atteindre l'objectif au moment de la mesure.`, 1, "cosphi", "compensation");
     }
   }
+  // Centrale de température Orion TR-42 : maximum mémorisé au-delà des seuils, défaut de sonde (Fcc / Fco), voyant FAULT.
+  if (eq.type === "Transformateur" && estCentraleTR42(eq) && eq.controles.relais_protection) {
+    const rp = eq.controles.relais_protection, rg = (rp.tr42_reglages || {}).fields || {}, tp = (rp.tr42_temperatures || {}).fields || {}, ft = (rp.tr42_fault || {}).fields || {};
+    const l1 = numOf(rg.seuilL1), l2 = numOf(rg.seuilL2), fr = (x) => String(x).replace(".", ",");
+    const sondes = [1, 2, 3, 4].map((n) => ({ n, max: numOf(tp[`t${n}max`]) })).filter((x) => x.max !== null);
+    const auDela2 = l2 !== null ? sondes.filter((x) => x.max >= l2) : [], auDela1 = l1 !== null ? sondes.filter((x) => x.max >= l1 && !auDela2.includes(x)) : [];
+    const liste = (xs) => xs.map((x) => `In${x.n} ${fr(x.max)} °C`).join(", ");
+    if (auDela2.length) ajouter(`Centrale de température TR-42 : maximum mémorisé au niveau du seuil de déclenchement L2 (${fr(l2)} °C) depuis le dernier effacement — ${liste(auDela2)}.`, 1, "thermique", "températures du transformateur");
+    if (auDela1.length) ajouter(`Centrale de température TR-42 : maximum mémorisé au niveau du seuil d'alarme L1 (${fr(l1)} °C) depuis le dernier effacement — ${liste(auDela1)}.`, 1, "thermique", "températures du transformateur");
+    if (ft.code === "Fcc" || ft.code === "Fco") ajouter(`Centrale de température TR-42 : défaut de sonde « ${ft.code} » (${ft.code === "Fcc" ? "sonde en court-circuit" : "sonde coupée"}).`, 1, "protection", "sonde de température");
+    else if (ft.voyant === "Allumé") ajouter("Centrale de température TR-42 : voyant FAULT allumé à l'arrivée.", 1, "protection", "centrale de température");
+  }
   // Interrupteur fusible HTA : calibre installé comparé au transformateur associé (nécessite les équipements du site et les locaux).
   if (eq.type === "Interrupteur Fusible HTA" && contexte && contexte.allEquipements) {
     const vf = calcVerificationFusibleTransfo(eq, contexte.allEquipements, contexte.locaux);
@@ -19476,7 +19519,7 @@ const RECO_PAR_CATEGORIE = {
   batterie_decharge_ponctuel: () => "Refaire l'essai de décharge et contrôler le serrage des connexions batterie : creux de tension ponctuel sous le seuil de fin de décharge.",
   batterie_decharge: () => "Contrôler la batterie sous décharge (mesure bloc par bloc, résistance interne, serrage des connexions) et prévoir son remplacement : la tension passe sous le seuil de fin de décharge pendant l'essai.",
   // Analyses indicatives (points de vigilance) : à revoir à la prochaine visite — classées « À surveiller » dans le plan d'actions.
-  fusible_calibre: () => "Faire vérifier le calibre des fusibles HTA d'après les tableaux de choix du constructeur de la cellule et des fusibles (repère usuel de calibre In ≥ k × Ib non respecté, voir le constat), au plus tard à la prochaine visite.",
+  fusible_calibre: () => "Faire confirmer le calibre des fusibles HTA par le constructeur de la cellule ou un bureau d'études, d'après le tableau de choix des fusibles de la cellule (repère usuel de calibre In ≥ k × Ib non respecté, voir le constat), au plus tard à la prochaine visite ; en cas de modification, la signaler lors de la prochaine vérification réglementaire de l'installation.",
   fusible_ib: () => "Faire vérifier le mode de protection du transformateur au regard de la norme applicable au poste (Ib > 45 A), au plus tard à la prochaine visite.",
   fusible: (s) => `Remplacer les fusibles concernés par jeu complet de trois (${s}).`,
   serrage: (s) => `Resserrer les connexions au couple préconisé (${s}).`,
@@ -19973,8 +20016,11 @@ const EquipementCard = React.memo(function EquipementCard({ eq, update, remove, 
     if (eq.type === "Disjoncteur HTA" && k === "referenceDisjoncteur") eq2 = appliquerTempsConstructeur(eq2);
     update(eq2);
   };
-  const setControleItem = (sectionKey, itemKey, v) =>
-    update({ ...eq, controles: { ...eq.controles, [sectionKey]: { ...eq.controles[sectionKey], [itemKey]: v } } });
+  const setControleItem = (sectionKey, itemKey, v) => {
+    const suivant = { ...eq, controles: { ...eq.controles, [sectionKey]: { ...eq.controles[sectionKey], [itemKey]: v } } };
+    // Le type de relais d'un transformateur change les contrôles affichés (centrale TR-42) : contrôles complétés aussitôt.
+    update(sectionKey === "relais_protection" && itemKey === "type_relais" ? repairEquipementControles(suivant) : suivant);
+  };
   const addCustomAction = (sectionKey) =>
     update({ ...eq, controles: { ...eq.controles, [sectionKey + "__custom"]: [...(eq.controles[sectionKey + "__custom"] || []), { id: uid(), label: "", action: "", etat: "Conforme" }] } });
   const changeCustomAction = (sectionKey, id, patch) =>
@@ -21152,7 +21198,18 @@ const EquipementCard = React.memo(function EquipementCard({ eq, update, remove, 
                 onChangeCustom={(id, patch) => changeCustomAction(sec.key, id, patch)}
                 onRemoveCustom={(id) => removeCustomAction(sec.key, id)}
                 extra={
-                  sec.key === "detecteur_defaut" ? (
+                  sec.key === "relais_protection" && eq.type === "Transformateur" && estCentraleTR42(eq) ? (
+                    <div style={{ fontSize: 11.5, color: "#0A5DA8", background: "rgba(10,93,168,0.08)", padding: "8px 12px", borderRadius: 8, marginTop: 8, lineHeight: 1.55 }}>
+                      <b>Orion Italia TR-42 — notice constructeur (04/12/2020)</b>
+                      <div>• 3 ou 4 sondes PT100 : In1 à In3 dans les enroulements, In4 (facultative) dans le circuit magnétique. Seuils communs à toutes les sondes, 0 à 220 °C ; la centrale interdit L1 &gt; L2 et L &gt; H.</div>
+                      <div>• L1 alarme, L2 déclenchement, FAN ventilation (marche H, arrêt L) ; FAULT alimenté en service, retombe sur défaut interne, défaut de sonde ou perte d'alimentation.</div>
+                      <div>• Mesure −10 à +220 °C, précision ±1 % de la pleine échelle ±1 digit. Maximum mémorisé par sonde (touche M → °C MAX ; ENTER 2 s pour l'effacer).</div>
+                      <div>• Défauts : « Fcc » sonde en court-circuit, « Fco » sonde coupée (voyant FAULT et voyant In de la sonde clignotants).</div>
+                      <div>• Maintenance : test d'affichage (touche DISPLAY) et contrôle périodique des relais de sortie ; aucune procédure de simulation de température n'est donnée.</div>
+                      <div>• Pas de réglage d'usine ni de seuil conseillé publiés : les seuils suivent les prescriptions du constructeur du transformateur (classe d'isolation).</div>
+                      <div>• Attention : la notice anglaise indique que le contact L1 se ferme au seuil, la notice française qu'il s'ouvre — contrôler le câblage sur place.</div>
+                    </div>
+                  ) : sec.key === "detecteur_defaut" ? (
                     <div style={{ fontSize: 11.5, color: "#0A5DA8", background: "rgba(10,93,168,0.08)", padding: "8px 12px", borderRadius: 8, marginTop: 8, lineHeight: 1.55 }}>
                       <b>{ficheMethodeRelais(eq).nom}</b>
                       {ficheMethodeRelais(eq).lignes.map((l, i) => <div key={i}>• {l}</div>)}
