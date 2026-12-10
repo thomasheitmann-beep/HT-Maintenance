@@ -2380,7 +2380,7 @@ const LISTE_MODELE_ORGANE_OPTIONS = optionsParChamp("marque", MARQUE_MODELE_ORGA
 // Organe : la marque est celle de l'appareil (non ressaisie) ; « modele » contient la désignation constructeur (MX, YO, MCH…).
 const ORGANES_FIELDS = [
   { key: "modele", label: "Désignation (MX, YO, MCH…)" },
-  { key: "reference", label: "Référence" }, { key: "tension", label: "Tension (V)", options: LISTE_TENSION_ORGANES }, { key: "type", label: "Courant", options: LISTE_TYPE_ORGANES },
+  { key: "reference", label: "Référence" }, { key: "tension", label: "Tension (V)", options: LISTE_TENSION_ORGANES }, { key: "type", label: "Type de tension", options: LISTE_TYPE_ORGANES }, // VCC / VCA : nature de la tension d'alimentation (et non un courant)
   { key: "consommation", label: "Consommation (facultatif)", unit: "VA" },
 ];
 // Contacts (auxiliaires, signalisation, position) : ni tension ni consommation à saisir.
@@ -4941,8 +4941,9 @@ const SCHEMAS = {
         S("cc_temporise", "Court-circuit temporisé", [F("im_fonction_de", "Im fonction de", null, ["Ir", "In"]), F("k", "K"), F("tsd", "tsd", "ms"), F("i2t", "I²t", null, ["ON", "OFF"])]),
         S("instantane", "Instantané", [F("ii", "Ii", "kA")]),
         S("pouvoir_coupure", "Pouvoir de coupure", [F("icu", "Icu", "kA")]),
-        S("protection_terre", "Protection terre (G)", [F("ig", "Ig", "A"), F("tg", "tg", "ms")]),
-        S("differentiel", "Différentiel (Vigi)", [F("idn", "IΔn", "A"), F("dt", "Δt", "ms")]),
+        // Protection terre et différentiel : option non systématique — jamais « à compléter », masqués tant que rien n'est saisi.
+        { ...S("protection_terre", "Protection terre (G)", [F("ig", "Ig", "A"), F("tg", "tg", "ms")]), optionnel: true },
+        { ...S("differentiel", "Différentiel (Vigi)", [F("idn", "IΔn", "A"), F("dt", "Δt", "ms")]), optionnel: true },
       ]},
       { key: "tests_disjoncteur", title: "Tests du disjoncteur", items: [
         { ...C("test_surcharge_longue", "Surcharge longue", [F("test_a", "Test à", "x Ir"), F("tr_max", "Tr max attendu", "s"), F("declenchement", "Déclenchement", "s")]), optionnel: true },
@@ -4950,9 +4951,7 @@ const SCHEMAS = {
         { ...C("test_instantane", "Instantané", [F("valise_str", "Valise STR", "mA"), F("declenchement", "Déclenchement", "ms")]), optionnel: true },
         { ...C("test_terre", "Protection terre / différentiel", [F("courant", "Courant injecté", "A"), F("declenchement", "Déclenchement", "ms")]), optionnel: true },
       ]},
-      { key: "courbe_declenchement", title: "Courbe de déclenchement", items: [
-        S("courbe", "Courbe de déclenchement", [F("reference", "Référence / fichier joint")]),
-      ]},
+      { key: "courbe_declenchement", title: "Courbe de déclenchement", items: [] }, // courbe calculée et fichiers joints (champ « Référence » supprimé : jamais utilisé)
     ],
   },
   "Interrupteur BT": {
@@ -5316,14 +5315,14 @@ const SCHEMAS = {
         ]),
       ]},
       { key: "materiel_securite", title: "Matériel de sécurité (NF C18-510)", items: [
-        S("tabouret_tapis", "Tabouret ou tapis isolant", [F("present", "Présent", null, OUI_NON_LIST), { key: "conformite", label: "Conformité", options: ["Conforme", "Non conforme"], visibleSi: (f) => f.present === "OUI" }, F("dateVerification", "Date de dernière vérification")]),
-        S("gants_isolants", "Gants isolants", [F("present", "Présent", null, OUI_NON_LIST), { key: "conformite", label: "Conformité", options: ["Conforme", "Non conforme"], visibleSi: (f) => f.present === "OUI" }, F("dateVerification", "Date de dernière vérification")]),
-        S("perche_sauvetage", "Perche de sauvetage", [F("present", "Présent", null, OUI_NON_LIST), { key: "conformite", label: "Conformité", options: ["Conforme", "Non conforme"], visibleSi: (f) => f.present === "OUI" }, F("dateVerification", "Date de dernière vérification")]),
-        S("perche_vat", "Perche de vérification d'absence de tension (VAT)", [F("present", "Présent", null, OUI_NON_LIST), { key: "conformite", label: "Conformité", options: ["Conforme", "Non conforme"], visibleSi: (f) => f.present === "OUI" }, F("dateVerification", "Date de dernière vérification")]),
-        S("malt_cc", "Dispositif de mise à la terre et en court-circuit (MALT/CC)", [F("present", "Présent", null, OUI_NON_LIST), { key: "conformite", label: "Conformité", options: ["Conforme", "Non conforme"], visibleSi: (f) => f.present === "OUI" }, F("dateVerification", "Date de dernière vérification")]),
-        S("extincteur", "Extincteur CO2 (adapté au risque électrique)", [F("present", "Présent", null, OUI_NON_LIST), { key: "conformite", label: "Conformité", options: ["Conforme", "Non conforme"], visibleSi: (f) => f.present === "OUI" }, F("dateVerification", "Date de dernier contrôle")]),
+        S("tabouret_tapis", "Tabouret ou tapis isolant", [F("present", "Présent", null, OUI_NON_LIST), { key: "conformite", label: "Conformité", options: ["Conforme", "Non conforme"], visibleSi: (f) => f.present === "OUI" }, { ...F("dateVerification", "Date de dernière vérification"), visibleSi: (f) => f.present === "OUI" }]),
+        S("gants_isolants", "Gants isolants", [F("present", "Présent", null, OUI_NON_LIST), { key: "conformite", label: "Conformité", options: ["Conforme", "Non conforme"], visibleSi: (f) => f.present === "OUI" }, { ...F("dateVerification", "Date de dernière vérification"), visibleSi: (f) => f.present === "OUI" }]),
+        S("perche_sauvetage", "Perche de sauvetage", [F("present", "Présent", null, OUI_NON_LIST), { key: "conformite", label: "Conformité", options: ["Conforme", "Non conforme"], visibleSi: (f) => f.present === "OUI" }, { ...F("dateVerification", "Date de dernière vérification"), visibleSi: (f) => f.present === "OUI" }]),
+        S("perche_vat", "Perche de vérification d'absence de tension (VAT)", [F("present", "Présent", null, OUI_NON_LIST), { key: "conformite", label: "Conformité", options: ["Conforme", "Non conforme"], visibleSi: (f) => f.present === "OUI" }, { ...F("dateVerification", "Date de dernière vérification"), visibleSi: (f) => f.present === "OUI" }]),
+        S("malt_cc", "Dispositif de mise à la terre et en court-circuit (MALT/CC)", [F("present", "Présent", null, OUI_NON_LIST), { key: "conformite", label: "Conformité", options: ["Conforme", "Non conforme"], visibleSi: (f) => f.present === "OUI" }, { ...F("dateVerification", "Date de dernière vérification"), visibleSi: (f) => f.present === "OUI" }]),
+        S("extincteur", "Extincteur CO2 (adapté au risque électrique)", [F("present", "Présent", null, OUI_NON_LIST), { key: "conformite", label: "Conformité", options: ["Conforme", "Non conforme"], visibleSi: (f) => f.present === "OUI" }, { ...F("dateVerification", "Date de dernier contrôle"), visibleSi: (f) => f.present === "OUI" }]),
         S("lampe_securite", "Lampe de sécurité", [F("present", "Présent", null, OUI_NON_LIST), { key: "conformite", label: "Conformité", options: ["Conforme", "Non conforme"], visibleSi: (f) => f.present === "OUI" }]),
-        S("casque_ecran", "Casque avec écran facial anti-UV / anti-arc", [F("present", "Présent", null, OUI_NON_LIST), { key: "conformite", label: "Conformité", options: ["Conforme", "Non conforme"], visibleSi: (f) => f.present === "OUI" }, F("dateVerification", "Date de dernière vérification")]),
+        S("casque_ecran", "Casque avec écran facial anti-UV / anti-arc", [F("present", "Présent", null, OUI_NON_LIST), { key: "conformite", label: "Conformité", options: ["Conforme", "Non conforme"], visibleSi: (f) => f.present === "OUI" }, { ...F("dateVerification", "Date de dernière vérification"), visibleSi: (f) => f.present === "OUI" }]),
         S("balisage", "Balisage / signalisation de la zone de travail", [F("present", "Présent", null, OUI_NON_LIST), { key: "conformite", label: "Conformité", options: ["Conforme", "Non conforme"], visibleSi: (f) => f.present === "OUI" }]),
         S("carnet_prescription", "Carnet de prescriptions / registre de consignation", [F("present", "Présent", null, OUI_NON_LIST), { key: "conformite", label: "Conformité", options: ["Conforme", "Non conforme"], visibleSi: (f) => f.present === "OUI" }]),
       ]},
@@ -7230,7 +7229,7 @@ function Combo({ value, onChange, options, listId, style, placeholder, numeric, 
           onFocus={() => setOpen(true)}
           onBlur={() => { setTimeout(() => setOpen(false), 120); if (onBlur) onBlur(); }}
           placeholder={placeholder}
-          style={{ ...(style || {}), width: "100%", ...(dictee && reconnaissanceVocaleDisponible() ? { paddingRight: 30 } : {}) }}
+          style={{ ...(style || {}), width: "100%", ...(dictee && dicteeChampDisponible() ? { paddingRight: 30 } : {}) }}
         />
       ) : (
       <input
@@ -8537,7 +8536,7 @@ function champsManquantsControle(item, value) {
   const alternatives = ALTERNATIVES_MESURE[item.key];
   if (alternatives && alternatives.some((alt) => alt.every((k) => !vide(k)))) return [];
   const nonExiges = [...(CHAMPS_NON_EXIGES[item.key] || []), ...(/thermo/i.test(item.key) ? ["charge"] : [])];
-  const mesurables = (item.fields || []).filter((d) => !d.hidden && !d.compute && !d.lectureSeule && !d.options && !d.parametre && d.key !== "realise" && !nonExiges.includes(d.key));
+  const mesurables = (item.fields || []).filter((d) => !d.hidden && !d.compute && !d.lectureSeule && !d.options && !d.parametre && d.key !== "realise" && !nonExiges.includes(d.key) && (!d.visibleSi || d.visibleSi(f)));
   if (!controleRenseigne(item, value)) return mesurables.map((d) => d.key);
   // Série homogène sans phases (ex. rangs d'harmoniques 5/7/11/13 en %) : toutes les valeurs sont attendues.
   const unites = [...new Set(mesurables.map((d) => d.unit || ""))];
@@ -8568,7 +8567,8 @@ function mesureRealisee(item, value) {
 function controleACompleter(item, value) { return champsManquantsControle(item, value).length > 0; }
 function avancementSection(eq, sec) {
   const vals = (eq.controles && eq.controles[sec.key]) || {};
-  const items = (sec.items || []).filter((it) => controleAvecMesures(it) && vals[it.key]);
+  // Réglage facultatif non utilisé (protection terre, différentiel…) : hors du décompte.
+  const items = (sec.items || []).filter((it) => controleAvecMesures(it) && vals[it.key] && !(it.optionnel && it.kind === "setting" && !controleRenseigne(it, vals[it.key])));
   const manquants = items.filter((it) => controleACompleter(it, vals[it.key]));
   return { total: items.length, n: items.length - manquants.length, manquants, commencee: items.some((it) => controleRenseigne(it, vals[it.key])) };
 }
@@ -8684,6 +8684,13 @@ function BarreEtapesSections({ eq, sections }) {
 }
 // ----- Dictée vocale (reconnaissance du navigateur : Safari iPhone/iPad, Chrome) -----
 function reconnaissanceVocaleDisponible() { return typeof window !== "undefined" && !!(window.SpeechRecognition || window.webkitSpeechRecognition); }
+// iPhone / iPad (l'iPad se présente comme un Mac tactile) : la reconnaissance de la page entre en conflit avec le clavier ouvert
+// et peut figer l'écran — le micro des champs texte y est masqué, le micro du clavier iOS fait la même chose.
+function appareilIOS() {
+  if (typeof navigator === "undefined") return false;
+  return /iPad|iPhone|iPod/.test(navigator.userAgent || "") || (navigator.platform === "MacIntel" && (navigator.maxTouchPoints || 0) > 1);
+}
+const dicteeChampDisponible = () => reconnaissanceVocaleDisponible() && !appareilIOS();
 const NOMBRES_EN_LETTRES = { "zéro": 0, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6, "sept": 7, "huit": 8, "neuf": 9, "dix": 10, "onze": 11, "douze": 12, "treize": 13, "quatorze": 14, "quinze": 15, "seize": 16 };
 // « 12,71 », « 12.71 », « 12 virgule 71 », « douze virgule cinq » → ["12.71", ...] (point décimal, comme les champs numériques).
 function nombresDictes(texte) {
@@ -8797,7 +8804,7 @@ function BoutonDicteeTexte({ valeur, onChange }) {
     const actuel = String(valRef.current || "").trim();
     onChange(actuel ? `${actuel} ${p}` : p.charAt(0).toUpperCase() + p.slice(1));
   }, { continu: false });
-  if (!reconnaissanceVocaleDisponible()) return null;
+  if (!dicteeChampDisponible()) return null;
   return (
     <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => (d.actif ? d.arreter() : d.demarrer())} title={d.erreur || (d.actif ? "Arrêter la dictée" : "Dicter")} aria-label="Dicter"
       style={{ position: "absolute", right: 4, top: "50%", transform: "translateY(-50%)", width: 26, height: 26, borderRadius: "50%", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", background: d.actif ? "#C0392B" : "transparent", color: d.actif ? "#fff" : d.erreur ? "#C0392B" : "#8B96A3" }}>
@@ -18685,6 +18692,16 @@ function DisjoncteurRelaisPanel({ eq, update, custom, onAddCustom, onChangeCusto
 }
 
 /* ---- Panneau spécialisé BRK : réglages et tests du disjoncteur avec calculs Ir / Im / valises ---- */
+// Réglage facultatif (protection terre, différentiel) : masqué par défaut, ouvert dès qu'une valeur est saisie.
+function OptionRepliee({ titre, ouvertInitial = false, children }) {
+  const [ouvert, setOuvert] = useState(ouvertInitial);
+  if (ouvert) return <>{children}</>;
+  return (
+    <div style={{ padding: "8px 0", borderBottom: "1px solid #E2E6EB" }}>
+      <button type="button" onClick={() => setOuvert(true)} style={{ ...btnGhost(BRAND.blue), padding: "4px 10px", fontSize: 12 }}><Plus size={12} /> {titre} — option, si présente</button>
+    </div>
+  );
+}
 function BRKReglagePanel({ eq, update, custom, onAddCustom, onChangeCustom, onRemoveCustom, idPrefix }) {
   const reglage = eq.controles.reglage_disjoncteur;
   const tests = eq.controles.tests_disjoncteur;
@@ -18832,6 +18849,8 @@ function BRKReglagePanel({ eq, update, custom, onAddCustom, onChangeCustom, onRe
             {seuilInst && <div style={{ flex: "1 1 100%", fontSize: 11.5, color: "#5B6B7D", lineHeight: 1.5 }}>{seuilInst.texte} Valeur de la documentation constructeur, à confirmer sur l'appareil.</div>}
             {reglagesETU && <div style={{ flex: "1 1 100%", fontSize: 11.5, color: "#5B6B7D", lineHeight: 1.5 }}>{reglagesETU.marque} {reglagesETU.nom} — plages de réglage de la notice {reglagesETU.source} : {reglagesETU.texte} La notice ne donne pas de tolérances chiffrées : limites génériques de l'app.</div>}
           </div>
+          {ccOff && iiOff && <div style={{ fontSize: 11.5, color: "#5E6B7A", lineHeight: 1.5 }}>Court retard et instantané en OFF : seule la surcharge longue est réglée.</div>}
+          <OptionRepliee titre="Protection terre (G) / Différentiel (Vigi)" ouvertInitial={["protection_terre", "differentiel"].some((k) => Object.entries(((reglage[k] || {}).fields) || {}).some(([c, v]) => !c.endsWith("Unite") && String(v ?? "").trim() !== ""))}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "8px 0", borderBottom: "1px solid #E2E6EB" }}>
             <span style={{ fontSize: 12.5, color: "#3E4A5C", flex: "1 1 160px" }}>Protection terre (G) <span style={{ color: "#8B96A3", fontSize: 11 }}>— facultatif</span></span>
             <CaseOff item="protection_terre" />
@@ -18840,12 +18859,12 @@ function BRKReglagePanel({ eq, update, custom, onAddCustom, onChangeCustom, onRe
             <MiniInput label={D.tG} unit="ms" value={(reglage.protection_terre || {}).fields?.tg} onChange={(v) => setR("protection_terre", "tg", v)} />
             </>}
           </div>
-          {ccOff && iiOff && <div style={{ fontSize: 11.5, color: "#5E6B7A", lineHeight: 1.5 }}>Court retard et instantané en OFF : seule la surcharge longue est réglée.</div>}
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "8px 0", borderBottom: "1px solid #E2E6EB" }}>
             <span style={{ fontSize: 12.5, color: "#3E4A5C", flex: "1 1 160px" }}>Différentiel (Vigi) <span style={{ color: "#8B96A3", fontSize: 11 }}>— facultatif</span></span>
             <MiniInput label="IΔn" unit="A" value={(reglage.differentiel || {}).fields?.idn} onChange={(v) => setR("differentiel", "idn", v)} />
             <MiniInput label="Δt" unit="ms" value={(reglage.differentiel || {}).fields?.dt} onChange={(v) => setR("differentiel", "dt", v)} />
           </div>
+          </OptionRepliee>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "8px 0" }}>
             <span style={{ fontSize: 12.5, color: "#3E4A5C", flex: "1 1 160px" }}>Pouvoir de coupure</span>
             <MiniInputUnit label="Icu" value={reglage.pouvoir_coupure.fields.icu} unit={reglage.pouvoir_coupure.fields.icuUnite || "kA"} baseUnit="kA" onValueChange={(v) => setR("pouvoir_coupure", "icu", v)} onUnitChange={(u) => setR("pouvoir_coupure", "icuUnite", u)} />
@@ -30440,7 +30459,7 @@ function docxChainesInterverrouillage(site) {
   return t ? [new DOCX.Paragraph({ keepNext: true, spacing: { before: 240, after: 80 }, children: [new DOCX.TextRun({ text: "Chaînes d'interverrouillage (état des clés en exploitation normale)", bold: true, size: 20, color: DOCX_BLUE })] }), t] : [];
 }
 function docxSynoptiqueInstallation(site) {
-  const chainesI = docxChainesInterverrouillage(site);
+  // Chaînes d'interverrouillage : plus imprimées sous le synoptique (déjà rappelées dans la fiche de chaque équipement).
   const syn = genererSynoptiqueInstallation(site);
   // Schéma de chaque poste HTA (cellules d'un même local), à la suite du synoptique.
   const postes = [];
@@ -30451,7 +30470,7 @@ function docxSynoptiqueInstallation(site) {
     const im = docxImage(p.dataUrl, w, h);
     if (im) postes.push(new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { before: 160, after: 80 }, children: [im] }));
   }));
-  if (!syn) return postes.length || chainesI.length ? [docxAncre("som_synoptique"), docxHeading("Synoptique de l'installation", 0, 160), ...postes, ...chainesI] : [];
+  if (!syn) return postes.length ? [docxAncre("som_synoptique"), docxHeading("Synoptique de l'installation", 0, 160), ...postes] : [];
   const largeur = 640, hauteurMax = 860;
   let w = largeur, h = Math.round(largeur * syn.h / syn.w);
   if (h > hauteurMax) { h = hauteurMax; w = Math.round(hauteurMax * syn.w / syn.h); }
@@ -30463,7 +30482,6 @@ function docxSynoptiqueInstallation(site) {
     new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { before: 0, after: 80 }, children: [img] }),
     new DOCX.Paragraph({ spacing: { before: 0, after: 0 }, children: [new DOCX.TextRun({ text: "Construit à partir des locaux et des liens saisis (transformateur associé, rattachements, by-pass raccordés, onduleurs en parallèle). Les équipements sans lien connu sont placés dans leur local, sans trait. Couleur de chaque case : état de l'équipement à l'issue de la maintenance.", size: 15, italics: true, color: "5A6573" })] }),
     ...postes,
-    ...chainesI,
   ];
 }
 // ===== Consignation (NF C18-510) : choix des équipements, schéma coloré, points de coupure — base de l'attestation de l'app Sécurité =====
