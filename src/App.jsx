@@ -259,16 +259,31 @@ const REFERENCE_FUSIBLE_CONSTRUCTEUR = {
   "Limitor P": {
     "36": { "2": ["45DB360V2P", 950], "4": ["45DB360V4P", 900] },
   },
+  // Mersen Limitor HTA UTE type FR (Ø 55 mm, L 520 mm, I1 12,5 kA, percuteur moyen 1 ± 0,5 J) — fiches Mersen DS-NF/HTA-UTE-06-0626
+  // (7,2 et 24 kV) et DS-NF/UTC/ECO-04-0616 (FRECO 24 kV) : références sans / avec percuteur (suffixe P), I3, puissance dissipée, I²t.
+  // Aucune résistance à froid ni tolérance publiée : la valeur « R35 » marquée sur chaque fusible sert de repère (champ dédié).
+  // 12 kV : références reprises de l'ancienne fiche (non présentes dans les fiches consultées).
   "Limitor FR": {
     "7.2": {
-      "4": ["FR72V4", null], "6.3": ["FR72V6,3", null], "16": ["FR72V16", null], "32": ["FR72V32", null], "43": ["FR72V43", null], "63": ["FR72V63", null],
+      "6.3": [["FR72V6,3", null, "I3 31,5 A — 12 W à In — I²t 0,3 kA²s — sans percuteur"], ["FR72V6,3P", null, "I3 31,5 A — 12 W à In — I²t 0,3 kA²s — avec percuteur"]],
+      "16": [["FR72V16", null, "I3 80 A — 26 W à In — I²t 1,6 kA²s — sans percuteur"], ["FR72V16P", null, "I3 80 A — 26 W à In — I²t 1,6 kA²s — avec percuteur"]],
+      "32": [["FR72V32", null, "I3 160 A — 44 W à In — I²t 6 kA²s — sans percuteur"], ["FR72V32P", null, "I3 160 A — 44 W à In — I²t 6 kA²s — avec percuteur"]],
+      "43": [["FR72V43", null, "I3 215 A — 61 W à In — I²t 12 kA²s — sans percuteur"], ["FR72V43P", null, "I3 215 A — 61 W à In — I²t 12 kA²s — avec percuteur"]],
+      "63": [["FR72V63", null, "I3 315 A — 71 W à In — I²t 24 kA²s — sans percuteur"], ["FR72V63P", null, "I3 315 A — 71 W à In — I²t 24 kA²s — avec percuteur"]],
     },
     "12": {
       "6.3": ["FR120V6,3", null], "16": ["FR120V16", null], "32": ["FR120V32", null], "43": ["FR120V43", null], "63": ["FR120V63", null],
     },
     "24": {
-      "6.3": ["FR240V6,3", null], "10": ["FRECO240V10", null], "16": ["FRECO240V16", null], "20": ["FRECO240V20", null],
-      "25": ["FRECO240V25", null], "31.5": ["FRECO240V31,5", null], "43": ["FRECO240V43", null], "50": ["FRECO240V50", null], "63": ["FRECO240V63", null],
+      "6.3": [["FR240V6,3", null, "I3 31,5 A — 25 W à In — I²t 0,32 kA²s — sans percuteur"], ["FR240V6,3P", null, "I3 31,5 A — 25 W à In — I²t 0,32 kA²s — avec percuteur"]],
+      "10": [["FRECO240V10", null, "I3 50 A — 25 W à In — I²t 1,3 kA²s — sans percuteur"], ["FRECO240V10P", null, "I3 50 A — 25 W à In — I²t 1,3 kA²s — avec percuteur"]],
+      "16": [["FRECO240V16", null, "I3 80 A — 35 W à In — I²t 4,7 kA²s — sans percuteur"], ["FRECO240V16P", null, "I3 80 A — 35 W à In — I²t 4,7 kA²s — avec percuteur"]],
+      "20": [["FRECO240V20", null, "I3 100 A — 43 W à In — I²t 7,5 kA²s — sans percuteur"], ["FRECO240V20P", null, "I3 100 A — 43 W à In — I²t 7,5 kA²s — avec percuteur"]],
+      "25": [["FRECO240V25", null, "I3 125 A — 46 W à In — I²t 10,1 kA²s — sans percuteur"], ["FRECO240V25P", null, "I3 125 A — 46 W à In — I²t 10,1 kA²s — avec percuteur"]],
+      "31.5": [["FRECO240V31,5", null, "I3 157,5 A — 53 W à In — I²t 18,8 kA²s — sans percuteur"], ["FRECO240V31,5P", null, "I3 157,5 A — 53 W à In — I²t 18,8 kA²s — avec percuteur"]],
+      "43": [["FRECO240V43", null, "I3 215 A — 70 W à In — I²t 38 kA²s — sans percuteur"], ["FRECO240V43P", null, "I3 215 A — 70 W à In — I²t 38 kA²s — avec percuteur"]],
+      "50": [["FRECO240V50", null, "I3 250 A — 91 W à In — I²t 39,3 kA²s — sans percuteur"], ["FRECO240V50P", null, "I3 250 A — 91 W à In — I²t 39,3 kA²s — avec percuteur"]],
+      "63": [["FRECO240V63", null, "I3 315 A — 120 W à In — I²t 66,5 kA²s — sans percuteur"], ["FRECO240V63P", null, "I3 315 A — 120 W à In — I²t 66,5 kA²s — avec percuteur"], ["FR240V63P", null, "ancienne référence (avec percuteur), remplacée par FRECO240V63P — valeurs de la FRECO240V63P : I3 315 A — 120 W à In — I²t 66,5 kA²s"]],
     },
   },
   // SIBA HHD (catalogue officiel 2022, PDF fourni par l'utilisateur) — référence et résistance à
@@ -1056,7 +1071,7 @@ const MARQUE_GAMME_RELAIS_HTA = {
   "Schneider Electric": ["SEPAM série 10", "SEPAM série 20", "SEPAM série 40", "SEPAM série 60", "SEPAM série 80", "SEPAM S20", "SEPAM S40", "SEPAM S80", "SEPAM T20", "SEPAM M20", ...RELAIS_SEPAM_ANCIENS, "Statimax", "Statimax RAH 411 E", ...RELAIS_VIP, ...DETECTEURS_FLAIR, "Easergy P3", "Easergy P5", "VAMP 50 (série)", "VAMP 200 (série)", ...RELAIS_MICOM],
   "Merlin Gerin": ["SEPAM S20", "SEPAM S40", "SEPAM S80", ...RELAIS_SEPAM_ANCIENS, "Statimax", "Statimax RAH 411 E", ...RELAIS_VIP, ...DETECTEURS_FLAIR],
   "SEG": ["WIC1-1", "WIC1-2", "WIC1-3"], // relais autonomes WI-LINE (manuel WIC1)
-  "Areva": [...RELAIS_MICOM, ...RELAIS_MICOM_ANCIENS],
+  "Areva": [...RELAIS_MICOM, ...RELAIS_MICOM_ANCIENS, "DAX-I"], // DAX-I : détecteur de passage de défaut (réglages par micro-interrupteurs)
   "Alstom": [...RELAIS_MICOM, ...RELAIS_MICOM_ANCIENS, RELAIS_TROPIC],
   "GE / Alstom": [...RELAIS_MICOM, ...RELAIS_MICOM_ANCIENS, RELAIS_TROPIC],
   "GEC Alsthom": [RELAIS_TROPIC],
@@ -2145,6 +2160,8 @@ const LISTE_MATERIEL_INVERSEUR_OPTIONS = optionsModelesEquipement("Inverseur de 
 const LISTE_COUPLAGE_BT2 = ["d0", "d1", "d5", "d6", "d11", "y0", "yn0", "y1", "yn1", "y5", "yn5", "y6", "yn6", "y11", "yn11", "z5", "zn5", "z11", "zn11"];
 const LISTE_COUPLAGE_TDY = ["Yzn11", "Dyn11", "Dzn10", "Dzn6", "Yyn6", "Yzn5", "Dyn5", "Yyn0", "Yz11", "Yd11", "Dy11", "Dz10", "Dz6", "Yy6", "Dd6", "Yz5", "Yd5", "Dy5", "Yy0", "Dd0"];
 const OUI_NON_LIST = ["OUI", "NON"];
+const OK_NOK = ["OK", "NOK"]; // critère d'appréciation : un NOK fait passer le contrôle en « Dégradé » (sauf état choisi à la main) et crée un constat
+const champNok = (f, fields) => Array.isArray(f.options) && f.options.includes("NOK") && (fields || {})[f.key] === "NOK";
 const TENSION_ISOLEMENT = ["200", "500", "1000", "2500", "5000", "10000", "15000"];
 // CEI 62271-100 : la résistance de contact (quelques dizaines à centaines de µΩ) n'est fiable et
 // répétable qu'avec un courant d'essai DC suffisant (100 A minimum usuel) — sans lui, la valeur
@@ -2306,24 +2323,37 @@ const FUSIBLE_FIELDS = [
   // L1 / L2 / L3 en mΩ, comme la R mesurée, la référence catalogue et la tolérance (auparavant en µΩ par erreur).
   ...L1L2L3("mΩ"),
   F("valeur", "R mesurée à 20°C", "mΩ"),
+  // Résistance marquée sur le fusible (ex. « R35 = 11,4 mΩ » sur les Limitor) : repère individuel, sans tolérance constructeur publiée —
+  // l'app donne l'écart de chaque phase à cette valeur et l'écart entre phases, sans juger de conformité.
+  F("rMarquee", "R marquée sur le fusible (R35…)", "mΩ"),
+  {
+    key: "ecartMarquee", label: "Comparaison à la R marquée", longText: true,
+    compute: (f) => {
+      const r = numOf(f.rMarquee);
+      const ph = ["l1", "l2", "l3"].map((k, i) => [`L${i + 1}`, numOf(f[k])]).filter(([, v]) => v !== null && v > 0);
+      if (!ph.length) return "";
+      const fr = (x) => String(Math.round(x * 10) / 10).replace(".", ",");
+      const parts = [];
+      if (r !== null && r > 0) parts.push("écart à la R marquée (" + fr(r) + " mΩ) : " + ph.map(([n, v]) => `${n} ${v >= r ? "+" : ""}${fr(((v - r) / r) * 100)} %`).join(", "));
+      if (ph.length >= 2) { const vs = ph.map(([, v]) => v), moy = vs.reduce((a, b) => a + b, 0) / vs.length; parts.push(`écart entre phases ${fr(((Math.max(...vs) - Math.min(...vs)) / moy) * 100)} %`); }
+      return parts.length ? parts.join(" — ") + (r !== null ? " (valeur marquée à 35 °C, mesure à la température ambiante ; aucune tolérance publiée par le constructeur)" : "") : "";
+    },
+  },
   {
     key: "tol_min", label: "Tolérance min", unit: "mΩ", unitFrom: "valeur",
     compute: (f) => {
       // Priorité à la résistance de référence constructeur (catalogue vérifié) quand connue — une
       // tolérance dérivée de la valeur mesurée elle-même serait toujours "conforme" par définition.
+      // Sans résistance catalogue : pas de tolérance (±10 % autour de la mesure elle-même ne prouverait rien et n'est publié nulle part).
       const rRef = resistanceFroidConnue(f.modele, f.un, f.in, f.reference);
-      if (rRef !== null) return Math.round(rRef * 0.9 * 100) / 100;
-      const v = numOf(f.valeur);
-      return v === null ? "" : Math.floor(v * 0.9);
+      return rRef !== null ? Math.round(rRef * 0.9 * 100) / 100 : "";
     },
   },
   {
     key: "tol_max", label: "Tolérance max", unit: "mΩ", unitFrom: "valeur",
     compute: (f) => {
       const rRef = resistanceFroidConnue(f.modele, f.un, f.in, f.reference);
-      if (rRef !== null) return Math.round(rRef * 1.1 * 100) / 100;
-      const v = numOf(f.valeur);
-      return v === null ? "" : Math.ceil(v * 1.1);
+      return rRef !== null ? Math.round(rRef * 1.1 * 100) / 100 : "";
     },
   },
 ];
@@ -5257,9 +5287,9 @@ const SCHEMAS = {
     sections: [
       { key: "environnement_local", title: "Environnement et sécurité du local", items: [
         C("conformite_local", "Conformité et environnement du local", [
-          F("proprete", "Propreté"), F("eclairage", "Éclairage"), F("temperature", "Température", "°C"),
-          F("ventilation", "Ventilation ou climatisation"), F("affichagePlan", "Affichage du plan unifilaire"),
-          F("affichageConsignes", "Affichage des consignes de sécurité"),
+          F("proprete", "Propreté", null, OK_NOK), F("eclairage", "Éclairage", null, OK_NOK), F("temperature", "Température", "°C"),
+          F("ventilation", "Ventilation ou climatisation", null, OK_NOK), F("affichagePlan", "Affichage du plan unifilaire", null, OK_NOK),
+          F("affichageConsignes", "Affichage des consignes de sécurité", null, OK_NOK),
         ]),
       ]},
       { key: "materiel_securite", title: "Matériel de sécurité (NF C18-510)", items: [
@@ -5278,8 +5308,8 @@ const SCHEMAS = {
         C("conformite_enveloppe", "Conformité de l'enveloppe de protection", [
           F("indiceProtection", "Indice de protection (IP)", null, LISTE_INDICE_PROTECTION),
           { key: "descriptionIP", label: "Signification du code sélectionné", longText: true, compute: (f) => descriptionIP(f.indiceProtection) || "" },
-          F("integriteEnveloppe", "Intégrité de l'enveloppe"),
-          F("misesTerre", "Mises à la terre de l'enveloppe"), F("distancesMinimales", "Distances minimales de sécurité"),
+          F("integriteEnveloppe", "Intégrité de l'enveloppe", null, OK_NOK),
+          F("misesTerre", "Mises à la terre de l'enveloppe", null, OK_NOK), F("distancesMinimales", "Distances minimales de sécurité", null, OK_NOK),
         ]),
       ]},
     ],
@@ -5347,6 +5377,30 @@ function getSchemaOrganesBT(eq, base) {
   if (!orgs.length) return base;
   return { ...base, sections: base.sections.map((sec) => (sec.key !== "manoeuvre_electrique" ? sec : { ...sec, items: orgs.map((o) => ({ ...C(cleFonctionnementOrgane(o), libelleFonctionnementOrgane(o)), organeId: o.id })) })) };
 }
+// Détecteurs de passage de défaut (Areva DAX-I, Easergy Flair) choisis comme « relais » de la cellule : ce ne sont pas des protections —
+// pas de paramétrage par seuils ANSI ni d'essai de déclenchement de l'appareil ; une section dédiée (réglages, test des voyants, réarmement, injection).
+const estDetecteurDefaut = (id) => /\bdax|flair/i.test(String((id && id.referenceRelais) || ""));
+function sectionDetecteurDefaut(id) {
+  const ref = String((id && id.referenceRelais) || "").trim(), marque = String((id && id.marqueRelais) || "").trim();
+  const dax = /\bdax/i.test(ref);
+  const reglages = dax
+    ? [F("seuilPhase", "Seuil défaut phase I>", null, ["300 A", "1000 A"]), F("seuilTerre", "Seuil défaut terre", null, ["5 A", "10 A", "15 A"]), F("temporisation", "Temporisation t", null, ["40 ms", "80 ms"]),
+       F("microInterrupteurs", "Position des micro-interrupteurs 1 à 5 (relevé)")]
+    : [F("seuilPhase", "Seuil défaut phase", "A"), F("seuilTerre", "Seuil défaut terre", "A"), F("temporisation", "Temporisation", "ms")];
+  return {
+    key: "detecteur_defaut", title: `Détecteur de passage de défaut${marque || ref ? " — " + [marque, ref].filter(Boolean).join(" ") : ""}`,
+    items: [
+      S("reglages_detecteur", "Réglages du détecteur", reglages),
+      C("test_voyants_detecteur", "Test des voyants (bouton Test / Reset)", [F("voyantL1", "Voyant L1", null, OK_NOK), F("voyantL2", "Voyant L2", null, OK_NOK), F("voyantL3", "Voyant L3", null, OK_NOK), F("voyantTerre", "Voyant terre", null, OK_NOK)]),
+      C("rearmement_detecteur", "Réarmement par le bouton Reset", [F("extinction", "Extinction des voyants", null, OK_NOK)]),
+      { ...C("injection_detecteur", "Essai par injection primaire (facultatif)", [
+        F("circuit", "Circuit essayé", null, ["Phase", "Terre"]),
+        F("iSous", "Courant sous le seuil", "A"), F("voyantSous", "Voyant sous le seuil", null, ["Éteint", "Allumé"]),
+        F("iSur", "Courant au-dessus du seuil", "A"), F("voyantSur", "Voyant au-dessus du seuil", null, ["Allumé", "Éteint"]),
+      ]), optionnel: true, champsFacultatifs: true },
+    ],
+  };
+}
 function getSchema(eq) { return ajouterDepartCellule(eq, filtrerConfigBatterie(eq, getSchemaAvantBatterie(eq))); }
 function getSchemaAvantBatterie(eq) {
   const base0 = getSchemaOrganesBT(eq, getSchemaOrganes(eq, getSchemaBase(eq)));
@@ -5355,6 +5409,11 @@ function getSchemaAvantBatterie(eq) {
   if (base0 && TYPES_AVEC_RELAIS.includes(eq.type) && estRelaisTropic(eq.identification) && base0.identification.some((f) => f.key === "referenceRelais") && !base0.identification.some((f) => f.key === "modulesTropic")) {
     const i = base0.identification.findIndex((f) => f.key === "referenceRelais");
     base = { ...base0, identification: [...base0.identification.slice(0, i + 1), { key: "modulesTropic", label: "Modules TROPIC du rack", multi: true }, ...base0.identification.slice(i + 1)] };
+  }
+  if (base && TYPES_AVEC_RELAIS.includes(eq.type) && estDetecteurDefaut(eq.identification) && base.sections.some((x) => x.key === "parametrage_relais")) {
+    const secD = sectionDetecteurDefaut(eq.identification), sections = [];
+    base.sections.forEach((x) => { if (x.key === "parametrage_relais") sections.push(secD); else if (x.key !== "controles_relais" && x.key !== "maintenance_relais") sections.push(x); });
+    base = { ...base, identification: base.identification.filter((f) => f.key !== "rapportTPProtection"), sections };
   }
   if (base && TYPES_AVEC_RELAIS.includes(eq.type) && !estSepam80(eq.identification) && base.sections.some((x) => x.key === "maintenance_relais")) {
     base = { ...base, sections: base.sections.map((x) => (x.key === "maintenance_relais" ? { ...x, items: x.items.filter((it) => it.key !== "pile_relais") } : x)) };
@@ -5609,6 +5668,37 @@ const ICONES_ETATS = {
   "Défaillant": <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
 };
 // Sur ordinateur : boutons avec libellé. Sur téléphone (≤ 720 px) : pastilles rondes à icône (classe etat-rapide).
+// Choix courts (2 ou 3 réponses de 20 caractères au plus, non numériques) : boutons à un appui au lieu d'une liste déroulante.
+// Un second appui sur le bouton choisi efface la réponse ; une ancienne saisie hors liste reste affichée à côté.
+function estChoixBoutons(f, opts) {
+  if (!f || f.key === "realise" || f.multi || !Array.isArray(opts)) return false;
+  if (opts.length < 2 || opts.length > 3) return false;
+  if (opts.some((o) => String(o).length > 20)) return false;
+  return !opts.every((o) => /^[\d.,]+$/.test(String(o).trim())); // valeurs numériques : saisie libre conservée (ex. 7,2 × Ir)
+}
+const COULEUR_CHOIX = (o) => (/^(OK|OUI|Conforme|Active|Aucun|Réalisé et conforme|Propre|Facile)$/.test(o) ? ["#E7F6EC", "#1E8449", "#1E8449"]
+  : /^(NOK|NON|Non conforme|Défaut majeur|Très difficile|Non active)$/.test(o) ? ["#FDECEC", "#C0392B", "#C0392B"]
+  : /^(Défaut mineur|Difficile|À nettoyer)$/.test(o) ? ["#FFF6E0", "#B5730A", "#B5730A"] : ["#EAF2FB", "#0A5DA8", "#0A5DA8"]);
+const abregeChoix = (o) => { const t = String(o); return t.length <= 5 ? t : t.slice(0, 3) + "."; };
+function ChoixBoutons({ value, options, onChange, compact = false }) {
+  const v = value === undefined || value === null ? "" : String(value);
+  const horsListe = v.trim() !== "" && !options.includes(v);
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 4, flexWrap: "wrap", width: compact ? "100%" : undefined }}>
+      {options.map((o) => {
+        const actif = v === o, [fond, bord, texte] = COULEUR_CHOIX(o);
+        return (
+          <button key={o} type="button" title={o} onClick={() => onChange(actif ? "" : o)}
+            style={{ flex: compact ? 1 : "0 0 auto", minWidth: compact ? 0 : 44, height: compact ? 40 : 30, padding: compact ? "0 2px" : "0 10px", borderRadius: 8, fontSize: compact ? 11.5 : 12, fontWeight: 700, cursor: "pointer",
+              border: `1.5px solid ${actif ? bord : "#D8DEE5"}`, background: actif ? fond : "#FFFFFF", color: actif ? texte : "#5B6B7D" }}>
+            {compact ? abregeChoix(o) : o}
+          </button>
+        );
+      })}
+      {horsListe && <span title="Ancienne saisie" style={{ fontSize: 11, color: "#8B96A3", fontStyle: "italic" }}>({v})</span>}
+    </span>
+  );
+}
 function EtatRapide({ value, onChange, accord = (x) => x, grand = false }) {
   const autre = !ETATS_RAPIDES.some(([e]) => e === value);
   return (
@@ -8794,8 +8884,8 @@ function verificationsCoherenceEquipement(eq, site) {
       }
     });
   });
-  // Relais de protection
-  if (TYPES_AVEC_RELAIS.includes(eq.type)) {
+  // Relais de protection (pas pour un détecteur de passage de défaut)
+  if (TYPES_AVEC_RELAIS.includes(eq.type) && !estDetecteurDefaut(eq.identification)) {
     const seuils = (eq.controles && eq.controles.parametrage_relais_seuils) || [];
     seuils.filter((x) => !String(x.label || "").trim() && ["reglage", "temporisation"].some((k) => String((x.fields || {})[k] || "").trim())).forEach(() => push("parametrage_relais", "seuil sans fonction de protection choisie (non imprimé dans le rapport)"));
     alertesParametrageRelais(eq, seuils).forEach((a) => push("parametrage_relais", a));
@@ -9087,7 +9177,7 @@ function ControlRow({ item, value, onChange, idPrefix, toleranceOverride, valeur
   // "value" capturé avant elle.
   const valueRef = useRef(value);
   useEffect(() => { valueRef.current = value; }, [value]);
-  const uneMesureHorsTolerance = (item.fields || []).some((f) => ["warning", "bad"].includes(fieldValidState(f.key)));
+  const uneMesureHorsTolerance = (item.fields || []).some((f) => ["warning", "bad"].includes(fieldValidState(f.key)) || champNok(f, fields));
   // Évalué seulement une fois la saisie terminée (pause de 0,8 s) : une valeur incomplète en cours de
   // frappe ne fait plus basculer l'état. Un passage automatique en « Dégradé » est marqué (etatAuto) :
   // si la valeur finale revient dans la tolérance, l'état repasse en « Conforme ». Un état choisi à la
@@ -9099,6 +9189,7 @@ function ControlRow({ item, value, onChange, idPrefix, toleranceOverride, valeur
     if (premierPassageEtat.current) { premierPassageEtat.current = false; return undefined; }
     const t = setTimeout(() => {
       const v = valueRef.current;
+      if (v.etatManuel) return; // état choisi à la main : jamais modifié
       if (uneMesureHorsTolerance && v.etat === "Conforme") onChange({ ...v, etat: "Dégradé", etatAuto: true });
       else if (!uneMesureHorsTolerance && v.etatAuto && v.etat === "Dégradé") { const { etatAuto, ...reste } = v; onChange({ ...reste, etat: "Conforme" }); }
     }, 800);
@@ -9148,6 +9239,9 @@ function ControlRow({ item, value, onChange, idPrefix, toleranceOverride, valeur
     if (f.compute) {
       const v = valeurCalculee(f);
       return <div style={{ height: 40, borderRadius: 8, background: "#EEF4FB", color: "#0A5DA8", fontWeight: 700, fontSize: 13.5, display: "flex", alignItems: "center", justifyContent: "center" }}>{v === "" ? "—" : String(v).replace(".", ",")}</div>;
+    }
+    if (f.options && estChoixBoutons(f, typeof f.options === "function" ? null : f.options)) {
+      return <ChoixBoutons compact value={fields[f.key]} options={f.options} onChange={(v) => setField(f.key, v)} />;
     }
     if (f.options) {
       return <Combo abrege={abregeValeurGrille} clavier={clavierChamp(f.key, f.label, !!f.unit)} value={fields[f.key]} onChange={(v) => setField(f.key, v)} options={typeof f.options === "function" ? f.options(fields) || [] : f.options} listId={`${idPrefix}-${item.key}-${f.key}`} style={{ width: "100%", height: 40, padding: "0 2px", fontSize: 13, fontWeight: 600, textAlign: "center", background: "#fff", border: "1.5px solid #CBD3DC" }} />;
@@ -9225,6 +9319,11 @@ function ControlRow({ item, value, onChange, idPrefix, toleranceOverride, valeur
                 />
                 {f.label}
               </label>
+            ) : f.options && estChoixBoutons(f, typeof f.options === "function" ? null : f.options) ? (
+              <div key={f.key} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "#8B96A3" }}>
+                {f.label}
+                <ChoixBoutons value={fields[f.key]} options={f.options} onChange={(v) => setField(f.key, v)} />
+              </div>
             ) : f.options ? (
               <label key={f.key} style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "#8B96A3" }}>
                 {f.label}
@@ -9348,7 +9447,7 @@ function ControlRow({ item, value, onChange, idPrefix, toleranceOverride, valeur
   const aCompleter = manquants.size > 0;
   const avecRepere = (f) => <span key={f.key} className={manquants.has(f.key) ? "case-manquante" : undefined} style={{ display: "contents" }}>{renderChampClassique(f)}</span>;
   const idControle = `ctl-${idPrefix}-${item.key}`;
-  const setEtatItem = (v) => { const { etatAuto, ...reste } = value; onChange({ ...reste, etat: v }); if ((v === "Conforme" && repliable && rempli) || ETATS_SANS_OBJET_REPLI.includes(v)) setReplie(true); };
+  const setEtatItem = (v) => { const { etatAuto, ...reste } = value; onChange({ ...reste, etat: v, etatManuel: true }); if ((v === "Conforme" && repliable && rempli) || ETATS_SANS_OBJET_REPLI.includes(v)) setReplie(true); };
   const accordEtat = (s) => agree(s, itemAgreement(item.label).gender, itemAgreement(item.label).plural);
   const piedAction = (
     <>
@@ -15420,6 +15519,13 @@ const FICHES_METHODE_RELAIS = [
     "Essai par injection primaire (fil d'essai dans le capteur) ou avec le kit d'essai dédié du constructeur (ex. VAP6 pour le VIP) — l'injection secondaire classique ne convient pas toujours.",
     "Le déclenchement passe par un Mitop / une bobine à faible consommation : vérifier son réarmement après chaque essai.",
   ] },
+  { cle: "dax", re: /\bdax/i, nom: "Détecteur de défaut Areva DAX-I", lignes: [
+    "Détecteur de passage de défaut, pas une protection : il ne fait pas déclencher l'appareil.",
+    "Relever la position des micro-interrupteurs 1 à 5 avant toute intervention (seuil terre : 1, 2, 3 ; seuil phase : 4 ; temporisation : 5 — étiquette de la face avant).",
+    "Test : bouton Test / Reset (allumage des voyants L1, L2, L3 et terre), puis réarmement par le même bouton ; injection primaire dans les tores si besoin.",
+    "Vérifier le report vers la téléconduite s'il existe.",
+    "Aucune notice constructeur disponible pour ce modèle : pas de tolérance publiée sur les seuils.",
+  ] },
   { cle: "flair", re: /flair/i, nom: "Détecteur de défaut Flair", lignes: [
     "Détecteur de passage de défaut, pas une protection : il ne fait pas déclencher le disjoncteur.",
     "Essai : bouton test ou injection primaire dans les capteurs ; vérifier le voyant et le report vers la téléconduite.",
@@ -18822,6 +18928,7 @@ function detailAnomalieItem(item, v) {
   const mesures = [];
   const attenduTxt = (min, max) => (min !== null && max !== null ? `${min}–${max}` : max !== null ? `≤ ${max}` : min !== null ? `≥ ${min}` : "");
   let horsTolerance = false;
+  (item.fields || []).filter((f) => champNok(f, fields)).forEach((f) => avertissements.push(`${String(f.label).charAt(0).toLowerCase() + String(f.label).slice(1)} non conforme`));
   const tolMinField = (item.fields || []).find((f) => f.key === "tol_min" && f.compute);
   const tolMaxField = (item.fields || []).find((f) => f.key === "tol_max" && f.compute);
   if (tolMinField) {
@@ -19368,8 +19475,9 @@ const RECO_PAR_CATEGORIE = {
   serrure_demontee: (s) => `Remonter la serrure : ${s} — interverrouillage inopérant`,
   batterie_decharge_ponctuel: () => "Refaire l'essai de décharge et contrôler le serrage des connexions batterie : creux de tension ponctuel sous le seuil de fin de décharge.",
   batterie_decharge: () => "Contrôler la batterie sous décharge (mesure bloc par bloc, résistance interne, serrage des connexions) et prévoir son remplacement : la tension passe sous le seuil de fin de décharge pendant l'essai.",
-  fusible_calibre: () => "Faire vérifier le calibre des fusibles HTA d'après les tableaux de choix du constructeur de la cellule et des fusibles (repère usuel de calibre In ≥ k × Ib non respecté, voir le constat).",
-  fusible_ib: () => "Faire vérifier le mode de protection du transformateur au regard de la norme applicable au poste (Ib > 45 A).",
+  // Analyses indicatives (points de vigilance) : à revoir à la prochaine visite — classées « À surveiller » dans le plan d'actions.
+  fusible_calibre: () => "Faire vérifier le calibre des fusibles HTA d'après les tableaux de choix du constructeur de la cellule et des fusibles (repère usuel de calibre In ≥ k × Ib non respecté, voir le constat), au plus tard à la prochaine visite.",
+  fusible_ib: () => "Faire vérifier le mode de protection du transformateur au regard de la norme applicable au poste (Ib > 45 A), au plus tard à la prochaine visite.",
   fusible: (s) => `Remplacer les fusibles concernés par jeu complet de trois (${s}).`,
   serrage: (s) => `Resserrer les connexions au couple préconisé (${s}).`,
   contact: (s) => `Nettoyer les contacts et refaire la mesure ; remplacer si l'écart persiste (${s}).`,
@@ -19385,7 +19493,7 @@ const RECO_PAR_CATEGORIE = {
   temperature_batterie: () => "Abaisser la température du local batterie (ventilation, climatisation) et anticiper le remplacement des blocs.",
   batterie_branche: (s) => `Contrôler la ou les branches concernées (${s}) : mesure bloc par bloc, résistance interne et serrage des connexions.`,
   svg_sature: () => "Contrôler les gradins à condensateurs (contacteurs, fusibles, condensateurs) et le dimensionnement de la batterie : le SVG ne doit pas compenser en permanence à pleine puissance.",
-  reglage_ir: () => "Faire vérifier le réglage long retard (Ir) avec l'exploitant au regard du courant nominal du transformateur et de la sélectivité.",
+  reglage_ir: () => "Faire vérifier le réglage long retard (Ir) avec l'exploitant au regard du courant nominal du transformateur et de la sélectivité, au plus tard à la prochaine visite.",
   isolement_continu: () => "Rechercher le défaut d'isolement sur le réseau continu (départs, batterie, équipements alimentés) avec le contrôleur ou un localisateur de défaut.",
   ondulation_batterie: () => "Faire contrôler les condensateurs de filtrage du redresseur / chargeur.",
   fusible_rechange: () => "Mettre à disposition des fusibles de rechange de mêmes caractéristiques que les fusibles installés (tension assignée et calibre ; le modèle peut différer).",
@@ -21044,7 +21152,12 @@ const EquipementCard = React.memo(function EquipementCard({ eq, update, remove, 
                 onChangeCustom={(id, patch) => changeCustomAction(sec.key, id, patch)}
                 onRemoveCustom={(id) => removeCustomAction(sec.key, id)}
                 extra={
-                  estComptageSansTC ? (
+                  sec.key === "detecteur_defaut" ? (
+                    <div style={{ fontSize: 11.5, color: "#0A5DA8", background: "rgba(10,93,168,0.08)", padding: "8px 12px", borderRadius: 8, marginTop: 8, lineHeight: 1.55 }}>
+                      <b>{ficheMethodeRelais(eq).nom}</b>
+                      {ficheMethodeRelais(eq).lignes.map((l, i) => <div key={i}>• {l}</div>)}
+                    </div>
+                  ) : estComptageSansTC ? (
                     <div style={{ marginTop: 8 }}>
                       <div style={{ fontSize: 11.5, color: "#8B96A3", marginBottom: 6 }}>{eq.type === "Comptage HTA" ? "Une cellule de comptage n'a généralement pas de TC dédié." : "Cet équipement n'a pas de TC par défaut."}</div>
                       <button onClick={() => setIdentification("presenceTC", "Oui")} style={btnGhost(BRAND.blue)}>
@@ -22601,7 +22714,7 @@ const nouveauFusibleEtude = (role = "amont") => ({ id: uid(), nature: "fusible",
 const natureAppareil = (b) => b.nature || "bt";
 function relaisHTASites(sites) {
   const out = [];
-  (sites || []).forEach((s) => (s.equipements || []).filter((e) => TYPES_AVEC_RELAIS.includes(e.type) && ((e.controles || {}).parametrage_relais_seuils || []).some((x) => x && x.label)).forEach((e) => out.push({ site: s, eq: e, libelle: `${s.nom || s.client || "Site"} — ${e.identification?.repere || e.type}${e.identification?.referenceRelais ? " (" + e.identification.referenceRelais + ")" : ""}` })));
+  (sites || []).forEach((s) => (s.equipements || []).filter((e) => TYPES_AVEC_RELAIS.includes(e.type) && !estDetecteurDefaut(e.identification) && ((e.controles || {}).parametrage_relais_seuils || []).some((x) => x && x.label)).forEach((e) => out.push({ site: s, eq: e, libelle: `${s.nom || s.client || "Site"} — ${e.identification?.repere || e.type}${e.identification?.referenceRelais ? " (" + e.identification.referenceRelais + ")" : ""}` })));
   return out;
 }
 function fusiblesHTASites(sites) {
