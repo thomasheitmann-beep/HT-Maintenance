@@ -11391,7 +11391,19 @@ function analyseOnduleur(eq, allSites, rapportDate) {
       } else out.push({ section: "mesures_continu", niveau: 0, texte: `Ondulation résiduelle ${v2(ond, 2)} % : dans le repère usuel (≈ 1 % batterie raccordée).` });
     }
     const uNom = numOf(id.tensionSortieContinue), vFl = numOf(c.mesures_batterie_ups?.tension_floating?.fields?.v);
-    if (uDC && uNom) { const e = ((uDC - uNom) / uNom) * 100; if (Math.abs(e) > 2) out.push({ section: "mesures_continu", niveau: 1, texte: `Tension continue ${v2(uDC, 1)} V pour ${v2(uNom, 1)} V nominaux (${e > 0 ? "+" : ""}${v2(e)} %) : réglage du redresseur à vérifier (tension nominale, mode floating / charge en cours).` }); }
+    // Tension continue : en floating, elle est normalement au-dessus de la tension nominale (≈ 2,25 V/élt en plomb, soit 54 V pour 48 V) —
+    // elle est donc jugée par élément avec la plage usuelle de floating de la batterie, et non plus comparée à la tension nominale.
+    // Sans batterie renseignée (nombre d'éléments inconnu) : pas d'alerte. La notice du fabricant fait foi.
+    if (uDC) {
+      let thC = null; try { thC = calcTensionsBatterieTheoriques(eq); } catch (e) { thC = null; }
+      if (thC && thC.nbElementsTotal > 0) {
+        const cdniC = c.batterie_id?.batterie_caracteristiques?.fields?.technologie === "Cd-Ni";
+        const tC = numOf(c.environnement_ups?.temperature_ups?.fields?.valeur);
+        const dC = !cdniC && tC !== null ? -0.003 * (tC - 20) : 0;
+        const mnC = cdniC ? 1.38 : 2.20 + dC, mxC = cdniC ? 1.45 : 2.30 + dC, parEltC = uDC / thC.nbElementsTotal;
+        if (parEltC < mnC - 1e-9 || parEltC > mxC + 1e-9) out.push({ section: "mesures_continu", niveau: 1, texte: `Tension continue ${v2(uDC, 1)} V${uNom ? ` (${v2(uNom, 1)} V nominaux)` : ""}, soit ${v2(parEltC, 3)} V par élément (${v2(thC.nbElementsTotal, 0)} éléments), hors de la plage usuelle de floating ${v2(mnC, 3)} – ${v2(mxC, 3)} V/élt${cdniC ? " (Cd-Ni)" : tC !== null ? ` (plomb, à ${v2(tC, 0)} °C)` : " (plomb)"} : réglage du redresseur à vérifier (la notice du fabricant fait foi).` });
+      }
+    }
     if (uDC && vFl && Math.abs(uDC - vFl) / uDC > 0.01) out.push({ section: "mesures_continu", niveau: 1, texte: `Écart de ${v2(Math.abs(uDC - vFl), 2)} V (${v2((Math.abs(uDC - vFl) / uDC) * 100, 1)} %) entre la sortie du redresseur (${v2(uDC, 1)} V) et les bornes de la batterie (${v2(vFl, 1)} V) : chute de tension dans les câbles ou serrage / protection batterie à contrôler.` });
     const pE = nums(c.mesures_reseau_normal?.puissance_fp_normal?.fields, ["p1", "p2", "p3"]);
     if (pE.length && pDC) {
@@ -28868,7 +28880,9 @@ function docxEquipementSecurite(eq, schema, locaux, allSites, rapportDate) {
   // 2. Matériel de sécurité : Matériel | Présent | Vérification | État.
   const sm = sec("materiel_securite");
   if (sm) {
-    const lignes = sm.items.map((item) => { const v = valeur("materiel_securite", item); return { label: item.label, f: v.fields || {}, action: v.action, etat: v.etat }; });
+    // État de la ligne : celui choisi s'il existe, sinon déduit de la saisie (Présent / Conformité) — le matériel n'a pas d'état propre dans l'app.
+    const etatMateriel = (f, etat) => etat || (f.present === "NON" ? "Non présent" : f.conformite === "Non conforme" ? "Dégradé" : f.conformite === "Conforme" ? "Conforme" : "");
+    const lignes = sm.items.map((item) => { const v = valeur("materiel_securite", item); const f = v.fields || {}; return { label: item.label, f, action: v.action, etat: etatMateriel(f, v.etat) }; });
     (eq.controles.materiel_securite__custom || []).forEach((c) => lignes.push({ label: c.label || "(matériel ajouté)", f: {}, action: c.action, etat: c.etat }));
     const W = [4600, 1100, 1800, 2100];
     const para = (runs, centre) => new DOCX.Paragraph({ alignment: centre ? DOCX.AlignmentType.CENTER : undefined, spacing: { before: 0, after: 0, line: 240 }, children: runs });
