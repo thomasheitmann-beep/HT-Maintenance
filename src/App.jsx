@@ -544,7 +544,8 @@ const FENETRES_COURT_RETARD_SCHNEIDER = [ // tsd (s) → temps de non-déclenche
 const II_NSX_PAR_CALIBRE = { 40: 600, 100: 1500, 160: 2400, 250: 3000, 400: 4800, 630: 6930 }; // Compact NSX : seuil Ii fixe (A), ±15 %
 // 0 à −30 % à 1,5 Ir ; 0 à −20 % à 6 et 7,2 Ir. Plus petit cran (tr = 0,5 s), notes (1) et (2) du catalogue Masterpact NT/NW 2004 : à 6 Ir le maximum est
 // 0,7 s avec 0 à −40 %, à 7,2 Ir 0,7 s avec 0 à −60 % (voir cranMiniMax07 dans evaluationEssaiSurchargeLongue).
-const tolLongRetardNTNW = (tr6, x) => (tr6 <= 0.5 ? (x < 3 ? 0.7 : x < 6.6 ? 0.6 : 0.4) : x < 3 ? 0.7 : 0.8);
+// Hors cran mini : bas de bande −30 % à 1,5 Ir et −20 % à 6 Ir, raccordés progressivement (plus de saut à 3 Ir, absent des courbes constructeur).
+const tolLongRetardNTNW = (tr6, x) => (tr6 <= 0.5 ? (x < 3 ? 0.7 : x < 6.6 ? 0.6 : 0.4) : interpLog([[1.5, 0.7], [6, 0.8]], x));
 const tolLongRetardMTZ = (tr6) => (tr6 > 2 ? 0.8 : tr6 === 2 ? 0.75 : 0.7); // −20 % si tr > 2 s ; −25 % ; −30 % si tr < 2 s (trois lignes du guide, lecture retenue)
 const COURT_RETARD_A_TABLE = { precision: 0.10, i2t: true }; // Isd 1,5–10 Ir ±10 %, tsd 0–0,4 s, I²t ON/OFF (valeurs : FENETRES_COURT_RETARD_SCHNEIDER)
 const DECLENCHEURS_SCHNEIDER = {
@@ -27239,8 +27240,12 @@ function pointsCourbeDeclenchement(p, xMax) {
   const tCourt = p.tCourt || ((I) => (p.i2t && I < 10 * p.Ir ? p.tsd * Math.pow((10 * p.Ir) / I, 2) : p.tsd));
   const aCourtRetard = p.Im > 1.05 * p.Ir && p.tsd > 0;
   const finLong = aCourtRetard ? p.Im : (p.Ii > 1.05 * p.Ir ? p.Ii : xMax);
-  if ((p.tr > 0 || p.tLong) && finLong > 1.05 * p.Ir) {
-    for (let k = 0; k <= 80; k++) { const I = log(1.05 * p.Ir, finLong, k / 80); pts.push([I, tLong(I)]); }
+  // Déclencheur connu : comme sur les courbes constructeur, la courbe maximale descend à la verticale depuis le haut du graphique
+  // à 1,20 Ir (déclenchement garanti au-delà ; entre 1,05 et 1,20 Ir le temps maximal n'est pas borné).
+  const debutLong = p.tLong ? 1.2 * p.Ir : 1.05 * p.Ir;
+  if ((p.tr > 0 || p.tLong) && finLong > debutLong) {
+    if (p.tLong) pts.push([debutLong, 1e4]);
+    for (let k = 0; k <= 80; k++) { const I = log(debutLong, finLong, k / 80); pts.push([I, tLong(I)]); }
   }
   if (aCourtRetard) {
     const finCourt = p.Ii > p.Im ? p.Ii : xMax;
@@ -27330,9 +27335,13 @@ function genererGraphiqueCourbeDeclenchement(p) {
     if (p.tLong && p.bandeLong) {
       const finLongZone = aCourtRetardZone ? p.Im : (p.Ii > 1.05 * p.Ir ? p.Ii : xMax);
       if (finLongZone > 1.05 * p.Ir) {
-        const hautB = [], basB = [];
-        for (let k = 0; k <= 60; k++) { const I = logLin(1.05 * p.Ir, finLongZone, k / 60), t = p.tLong(I), bande = p.bandeLong(I / p.Ir); hautB.push([I, t * bande.haut]); basB.push([I, t * bande.bas]); }
-        polygone([...hautB, ...basB.reverse()], "rgba(21,96,168,0.30)");
+        // Zone admise : couloir vertical entre 1,05 Ir (bas de bande) et 1,20 Ir (courbe maximale) jusqu'au haut du graphique.
+        const debutHaut = Math.min(1.2 * p.Ir, finLongZone), hautB = [], basB = [];
+        for (let k = 0; k <= 60; k++) {
+          const Ih = logLin(debutHaut, finLongZone, k / 60), Ib = logLin(1.05 * p.Ir, finLongZone, k / 60);
+          hautB.push([Ih, p.tLong(Ih) * p.bandeLong(Ih / p.Ir).haut]); basB.push([Ib, p.tLong(Ib) * p.bandeLong(Ib / p.Ir).bas]);
+        }
+        polygone([[1.05 * p.Ir, 1e4], [debutHaut, 1e4], ...hautB, ...basB.reverse()], "rgba(21,96,168,0.30)");
       }
     }
     if (p.fenCC && aCourtRetardZone) {
