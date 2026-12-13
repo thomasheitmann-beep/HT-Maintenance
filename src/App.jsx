@@ -545,7 +545,8 @@ const II_NSX_PAR_CALIBRE = { 40: 600, 100: 1500, 160: 2400, 250: 3000, 400: 4800
 // 0 à −30 % à 1,5 Ir ; 0 à −20 % à 6 et 7,2 Ir. Plus petit cran (tr = 0,5 s), notes (1) et (2) du catalogue Masterpact NT/NW 2004 : à 6 Ir le maximum est
 // 0,7 s avec 0 à −40 %, à 7,2 Ir 0,7 s avec 0 à −60 % (voir cranMiniMax07 dans evaluationEssaiSurchargeLongue).
 // Hors cran mini : bas de bande −30 % à 1,5 Ir et −20 % à 6 Ir, raccordés progressivement (plus de saut à 3 Ir, absent des courbes constructeur).
-const tolLongRetardNTNW = (tr6, x) => (tr6 <= 0.5 ? (x < 3 ? 0.7 : x < 6.6 ? 0.6 : 0.4) : interpLog([[1.5, 0.7], [6, 0.8]], x));
+// Cran mini (tr = 0,5 s) : −30 % à 1,5 Ir, −40 % à 6 Ir, −60 % à 7,2 Ir, raccordés de la même façon (plus de saut à 3 et 6,6 Ir).
+const tolLongRetardNTNW = (tr6, x) => interpLog(tr6 <= 0.5 ? [[1.5, 0.7], [6, 0.6], [7.2, 0.4]] : [[1.5, 0.7], [6, 0.8]], x);
 const tolLongRetardMTZ = (tr6) => (tr6 > 2 ? 0.8 : tr6 === 2 ? 0.75 : 0.7); // −20 % si tr > 2 s ; −25 % ; −30 % si tr < 2 s (trois lignes du guide, lecture retenue)
 const COURT_RETARD_A_TABLE = { precision: 0.10, i2t: true }; // Isd 1,5–10 Ir ±10 %, tsd 0–0,4 s, I²t ON/OFF (valeurs : FENETRES_COURT_RETARD_SCHNEIDER)
 const DECLENCHEURS_SCHNEIDER = {
@@ -27221,6 +27222,8 @@ function parametresCourbeDeclenchement(eq) {
     declencheur: d ? d.nom : null, tr6: tr6 || null,
     tsdTexte: fenetreFixe ? `coupure ≤ ${Math.round(d.courtRetard.fixe.max * 1000)} ms (fixe)` : null,
     tLong: d && tr6 ? (I) => tempsMaxLongRetard(d, tr6, I / Ir) : null,
+    // Seuils de la surcharge longue propres au modèle (mêmes valeurs que l'écran de sélectivité) : pas de déclenchement sous Lnon × Ir, déclenchement au-delà de Lmax × Ir.
+    Lnon: d && d.Lnon ? d.Lnon : d && d.marque === "Eaton" ? 1.045 : 1.05, Lmax: d && d.Lmax ? d.Lmax : d && d.marque === "Eaton" ? 1.155 : 1.2,
     bandeLong: d && tr6 ? (x) => bandeLongRetard(d, tr6, x, n(sl.k1) * n(sl.k2)) : null,
     fenCC: d && d.courtRetard && Im > 0 ? (I) => fenetreCourtRetardSchneider(d, n(cc.tsd) / 1000, I, Ir, modeEssaiOn, n(sl.inominal)) : null,
     // ABB : à I²t ON la courbe de court retard est t = 100·t2 / (I/In)² sur toute la plage (pas de palier à 10 Ir).
@@ -27241,8 +27244,8 @@ function pointsCourbeDeclenchement(p, xMax) {
   const aCourtRetard = p.Im > 1.05 * p.Ir && p.tsd > 0;
   const finLong = aCourtRetard ? p.Im : (p.Ii > 1.05 * p.Ir ? p.Ii : xMax);
   // Déclencheur connu : comme sur les courbes constructeur, la courbe maximale descend à la verticale depuis le haut du graphique
-  // à 1,20 Ir (déclenchement garanti au-delà ; entre 1,05 et 1,20 Ir le temps maximal n'est pas borné).
-  const debutLong = p.tLong ? 1.2 * p.Ir : 1.05 * p.Ir;
+  // au seuil de déclenchement du modèle (Lmax × Ir, 1,20 Ir par défaut) ; entre Lnon et Lmax le temps maximal n'est pas borné.
+  const debutLong = p.tLong ? (p.Lmax || 1.2) * p.Ir : 1.05 * p.Ir;
   if ((p.tr > 0 || p.tLong) && finLong > debutLong) {
     if (p.tLong) pts.push([debutLong, 1e4]);
     for (let k = 0; k <= 80; k++) { const I = log(debutLong, finLong, k / 80); pts.push([I, tLong(I)]); }
@@ -27335,13 +27338,13 @@ function genererGraphiqueCourbeDeclenchement(p) {
     if (p.tLong && p.bandeLong) {
       const finLongZone = aCourtRetardZone ? p.Im : (p.Ii > 1.05 * p.Ir ? p.Ii : xMax);
       if (finLongZone > 1.05 * p.Ir) {
-        // Zone admise : couloir vertical entre 1,05 Ir (bas de bande) et 1,20 Ir (courbe maximale) jusqu'au haut du graphique.
-        const debutHaut = Math.min(1.2 * p.Ir, finLongZone), hautB = [], basB = [];
+        // Zone admise : couloir vertical entre les seuils du modèle, Lnon × Ir (bas de bande) et Lmax × Ir (courbe maximale), jusqu'au haut du graphique.
+        const debutBas = Math.min((p.Lnon || 1.05) * p.Ir, finLongZone), debutHaut = Math.min((p.Lmax || 1.2) * p.Ir, finLongZone), hautB = [], basB = [];
         for (let k = 0; k <= 60; k++) {
-          const Ih = logLin(debutHaut, finLongZone, k / 60), Ib = logLin(1.05 * p.Ir, finLongZone, k / 60);
+          const Ih = logLin(debutHaut, finLongZone, k / 60), Ib = logLin(debutBas, finLongZone, k / 60);
           hautB.push([Ih, p.tLong(Ih) * p.bandeLong(Ih / p.Ir).haut]); basB.push([Ib, p.tLong(Ib) * p.bandeLong(Ib / p.Ir).bas]);
         }
-        polygone([[1.05 * p.Ir, 1e4], [debutHaut, 1e4], ...hautB, ...basB.reverse()], "rgba(21,96,168,0.30)");
+        polygone([[debutBas, 1e4], [debutHaut, 1e4], ...hautB, ...basB.reverse()], "rgba(21,96,168,0.30)");
       }
     }
     if (p.fenCC && aCourtRetardZone) {
