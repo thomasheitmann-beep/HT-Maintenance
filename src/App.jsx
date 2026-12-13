@@ -23110,7 +23110,8 @@ function genererGraphiqueEtude(series, opts = {}) {
           const I = x0 * Math.pow(x1 / x0, k / (N - 1)); const t = cote === "max" ? s.tmax(I) : s.tmin(I);
           if (t === null || !isFinite(t)) { ouvert = false; continue; }
           const tt = Math.min(Math.max(t, y0 * 1.01), y1 * 3);
-          if (!ouvert) { ctx.moveTo(X(I), Y(tt)); ouvert = true; } else ctx.lineTo(X(I), Y(tt));
+          // Début d'une courbe après un seuil (surcharge longue, ou instantané seul) : descente verticale depuis le haut du graphique, comme sur les courbes constructeur.
+          if (!ouvert) { if (k > 0) { ctx.moveTo(X(I), Y(y1 * 3)); ctx.lineTo(X(I), Y(tt)); } else ctx.moveTo(X(I), Y(tt)); ouvert = true; } else ctx.lineTo(X(I), Y(tt));
         }
         ctx.stroke();
       });
