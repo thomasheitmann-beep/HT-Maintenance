@@ -25233,7 +25233,14 @@ async function ensureDocx() {
         else super(o);
       }
     }
-    DOCX = { ...mod, TextRun: TextRunFr };
+    // Alignement explicite (à gauche par défaut) sur chaque paragraphe : sans lui, Pages centrait les titres et ignorait l'alignement à droite.
+    class ParagraphFr extends mod.Paragraph {
+      constructor(o) {
+        if (o && typeof o === "object" && !Array.isArray(o) && (o.alignment === undefined || o.alignment === mod.AlignmentType.RIGHT)) super({ ...o, alignment: o.alignment === mod.AlignmentType.RIGHT ? mod.AlignmentType.RIGHT : mod.AlignmentType.LEFT });
+        else super(o);
+      }
+    }
+    DOCX = { ...mod, TextRun: TextRunFr, Paragraph: ParagraphFr };
   }
   return DOCX;
 }
@@ -25346,10 +25353,11 @@ function docxHeading(text, avant = 680, apres = 200) {
 }
 function docxHeadingBrut(text, avant, apres) {
   return new DOCX.Paragraph({
-    spacing: { before: Math.min(avant, 300), after: Math.min(apres, 90) },
+    // Maquette : 9 pt, filet fin (0,75 pt) collé au texte, espaces resserrés.
+    spacing: { before: Math.min(avant, 160), after: Math.min(apres, 60) },
     keepNext: true,
-    border: { bottom: { color: DOCX_BLUE, space: 3, style: DOCX.BorderStyle.SINGLE, size: 10 } },
-    children: [new DOCX.TextRun({ text: (text || "").toUpperCase(), bold: true, color: DOCX_BLUE, size: 19 })],
+    border: { bottom: { color: DOCX_BLUE, space: 1, style: DOCX.BorderStyle.SINGLE, size: 6 } },
+    children: [new DOCX.TextRun({ text: (text || "").toUpperCase(), bold: true, color: DOCX_BLUE, size: 18 })],
   });
 }
 // Petite note en italique indiquant la norme/référence appliquée pour un contrôle donné — pour
@@ -26150,7 +26158,7 @@ function docxControlTableCompact(rows) {
   const cellEtat = (etat, largeur, fond, r) => new DOCX.TableCell({
     width: { size: largeur, type: DOCX.WidthType.DXA }, margins: { top: 40, bottom: 40, left: 60, right: 60 }, verticalAlign: DOCX.VerticalAlign.CENTER,
     shading: fond ? { type: DOCX.ShadingType.CLEAR, fill: fond } : undefined,
-    children: [client ? new DOCX.Paragraph({ alignment: DOCX.AlignmentType.RIGHT, spacing: { before: 0, after: 0 }, children: [
+    children: [client ? new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { before: 0, after: 0 }, children: [
       ...(r && typeof r[1] === "string" && r[1] ? [new DOCX.TextRun({ text: r[1] + "\u00A0\u00A0", size: 15, bold: !!(r[4] && r[4].defaut), color: r[4] && r[4].defaut ? DOCX_RED : "3E4A5C" })] : []), ...symboleClient(etat)] })
       : etat ? docxPastilleEtat(etat) : docxMiniParagraphe()],
   });
@@ -29345,7 +29353,7 @@ function docxBandeauFiche(eq, locaux) {
     new DOCX.TextRun({ text: repere, bold: true, size: 26, color: DOCX_WHITE }),
     ...(local && local !== repere ? [new DOCX.TextRun({ text: "     " + local, size: 17, color: "C0C6CE" })] : []),
   ] });
-  const droite = new DOCX.Paragraph({ keepNext: true, alignment: DOCX.AlignmentType.RIGHT, spacing: { before: 0, after: 0 }, children: eq.etatFinal ? [
+  const droite = new DOCX.Paragraph({ keepNext: true, alignment: DOCX.AlignmentType.CENTER, spacing: { before: 0, after: 0 }, children: eq.etatFinal ? [
     new DOCX.TextRun({ text: "● ", bold: true, size: 20, color: c ? c.bord : "8B96A3" }),
     new DOCX.TextRun({ text: String(eq.etatFinal).toUpperCase(), bold: true, size: 17, color: DOCX_WHITE, characterSpacing: 10 }),
   ] : [] });
@@ -29460,7 +29468,7 @@ function docxEquipementSecurite(eq, schema, locaux, allSites, rapportDate) {
     elements.push(docxHeading("Contrôles réalisés", 200, 60));
     [...new Set(lignesLocal.map((x) => x.famille))].forEach((fam) => {
       const t = docxControlTableCompact(lignesLocal.filter((x) => x.famille === fam).map((x) => x.row));
-      if (t) elements.push(new DOCX.Paragraph({ spacing: { before: 90, after: 40 }, keepNext: true, children: [new DOCX.TextRun({ text: fam, bold: true, size: 16, color: DOCX_NUIT })] }), t);
+      if (t) elements.push(new DOCX.Paragraph({ spacing: { before: 90, after: 40 }, indent: { left: 110 }, keepNext: true, children: [new DOCX.TextRun({ text: fam, bold: true, size: 16, color: DOCX_NUIT })] }), t);
     });
   } else if (lignesLocal.length) {
     elements.push(docxHeading("Contrôles du local", 240, 100));
@@ -29547,7 +29555,7 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
     let suivant = -1; // niveau de l'élément significatif suivant : -1 fin, Infinity contenu, 1 / 2 titre
     for (let k = out.length - 1; k >= 0; k--) {
       const e = out[k];
-      if (DOCX_ESPACEURS.has(e)) { garde.unshift(e); continue; }
+      if (DOCX_ESPACEURS.has(e)) { if (!(garde.length && DOCX_ESPACEURS.has(garde[0]))) garde.unshift(e); continue; } // espaceurs successifs : un seul
       const niv = DOCX_TITRES.get(e);
       if (niv) { if (suivant > niv) { garde.unshift(e); suivant = niv; } continue; }
       garde.unshift(e); suivant = Infinity;
@@ -30565,7 +30573,7 @@ function docxEquipementElementsFiche(eq, locaux, allSites, rapportDate = "") {
         const familles = [];
         [...controlesRegroupes, ...DOCX_FICHE_EN_COURS.simples].forEach((c) => { const titre = familleClient(c.famille, eq.type); let f = familles.find((x) => x.titre === titre); if (!f) { f = { titre, rows: [] }; familles.push(f); } f.rows.push(c.row); });
         const bloc = [docxHeading("Contrôles réalisés")];
-        familles.forEach((f) => { const t = docxControlTableCompact(f.rows); if (t) bloc.push(new DOCX.Paragraph({ spacing: { before: 90, after: 40 }, keepNext: true, children: [new DOCX.TextRun({ text: f.titre, bold: true, size: 16, color: DOCX_NUIT })] }), t); });
+        familles.forEach((f) => { const t = docxControlTableCompact(f.rows); if (t) bloc.push(new DOCX.Paragraph({ spacing: { before: 90, after: 40 }, indent: { left: 110 }, keepNext: true, children: [new DOCX.TextRun({ text: f.titre, bold: true, size: 16, color: DOCX_NUIT })] }), t); });
         const ctx = DOCX_FICHE_EN_COURS;
         if (!familles.length) bloc.length = 0;
         if (ctx.mesures.length) bloc.push(docxHeading(/^Disjoncteur/.test(eq.type) ? "Mesures du disjoncteur" : "Mesures", 200, 60), docxTableMesuresFiche(ctx.mesures));
@@ -32078,8 +32086,7 @@ async function generateSiteDocx(site, allSites) {
   children.push(docxSpacer(240), docxAncre("som_lire"), ...docxCommentLire(site, donneesSynthese));
   children.push(docxSpacer(240), docxAncre("som_portee"), ...docxPorteeLimites());
 
-  children.push(docxSpacer(200));
-  children.push(new DOCX.Paragraph({ border: { top: { color: DOCX_SILVER, space: 4, style: DOCX.BorderStyle.SINGLE, size: 4 } }, spacing: { before: 100 }, children: [new DOCX.TextRun({ text: "HT Maintenance — Maintenance électrique HTA / BT", size: 14, color: "666666", italics: true })] }));
+  // Refonte : plus de ligne de signature en fin de rapport (le nom figure dans le pied de page ; elle créait une page presque vide).
 
   const doc = new DOCX.Document({ styles: DOCX_STYLES, features: { updateFields: true }, sections: [
     { properties: { titlePage: true, page: PAGE_CORPS }, footers: { default: docxFooterPagination(mentionProprieteRapport(site), { seul: true }), first: new DOCX.Footer({ children: [new DOCX.Paragraph("")] }) }, children: [...couverture, ...children] },
