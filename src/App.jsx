@@ -3757,7 +3757,9 @@ function analyseMaintenanceRelais(eq, allSites, rapportDate) {
         const phrase = `Contrôle complet du relais de protection à réaliser : le dernier date de ${moisAnneeRelais(dernier)}, soit plus de ${PERIODICITE_CONTROLE_RELAIS_ANS} ans (injection au secondaire, entrées / sorties logiques, essai de la chaîne complète jusqu'au déclenchement).`;
         out.push({ section: S0, niveau: 1, texte: phrase, constat: { phrase, rang: 1, categorie: "maintenance_relais", sujet: "relais de protection" } });
       } else out.push({ section: S0, niveau: 0, texte: `Dernier contrôle complet du relais : ${moisAnneeRelais(dernier)} — prochain avant ${moisAnneeRelais(echeance)} (tous les ${PERIODICITE_CONTROLE_RELAIS_ANS} ans).` });
-    } else out.push({ section: S0, niveau: 0, texte: `Contrôle complet du relais (injection au secondaire, entrées / sorties logiques, chaîne complète) recommandé tous les ${PERIODICITE_CONTROLE_RELAIS_ANS} ans — date du dernier contrôle non renseignée.` });
+    // Rappel pour le technicien seulement : relais souvent plombés (NF C13-100) et logiciels constructeur pas toujours disponibles —
+    // la remarque n'est pas imprimée dans le rapport Word.
+    } else out.push({ section: S0, niveau: 0, ecranSeulement: true, texte: `Contrôle complet du relais (injection au secondaire, entrées / sorties logiques, chaîne complète) recommandé tous les ${PERIODICITE_CONTROLE_RELAIS_ANS} ans — date du dernier contrôle non renseignée.` });
   }
   // 2. Pile du Sepam 80
   if (estSepam80(id)) {
@@ -4053,10 +4055,10 @@ function buildOnduleurSchema({ normalMono = false, secoursMono = false, utilisat
         C("tension_terre_neutre_secours", "Tension terre / neutre", [F("v", "Valeur", "V")]),
       ]},
       { key: "mesures_utilisation", title: "Mesures — Utilisation (sortie)", items: [
-        C("tension_simple_utilisation", "Tension simple", tensionCourantItem(utilisationMono, "V", "Tension")),
+        { ...C("tension_simple_utilisation", "Tension simple", tensionCourantItem(utilisationMono, "V", "Tension")), avecImage: true, formeOnde: true },
         ...(utilisationMono ? [] : [C("tension_utilisation", "Tension composée", tensionCourantItem(false, "V", "Tension"))]),
         C("thdv_utilisation", "Taux de distorsion tension", champsSeuilThdv(utilisationMono ? champsMono("%", "THdV") : champsTriphase("%", "THdV", 1, "max"))),
-        C("courant_utilisation", "Courant", tensionCourantItem(utilisationMono, "A", "Courant")),
+        { ...C("courant_utilisation", "Courant", tensionCourantItem(utilisationMono, "A", "Courant")), avecImage: true, formeOnde: true },
         ...(utilisationMono ? [] : [C("courant_neutre_utilisation", "Courant dans le neutre", [F("in", "IN", "A")])]),
         C("thdi_utilisation", "Taux de distorsion courant", utilisationMono ? champsMono("%", "ThdI") : champsTriphase("%", "ThdI", 1, "moyenne")), // sortie : dépend des charges, pas de seuil
         C("puissance_fp_utilisation", "Puissance (P, S relevés — Q calculé) et cos φ fondamental", cosPhiFondamentalItem(utilisationMono)),
@@ -4182,7 +4184,7 @@ function buildRedresseurSchema({ reseauMono = false, reseau2Mono = false, double
         C("basculement_alim", "Essai de basculement / reprise sur l'alimentation 2"),
       ]}] : []),
       { key: "mesures_continu", title: "Mesures — Continu (sortie)", items: [
-        C("tension_continue", "Tension continue", [F("v", "Valeur", "V")]),
+        { ...C("tension_continue", "Tension continue", [F("v", "Valeur", "V")]), avecImage: true, formeOnde: true },
         C("courant_charge", "Courant de charge", [F("a", "Valeur", "A")]),
         C("ondulation_residuelle", "Taux d'ondulation résiduelle", [F("pct", "Valeur", "%")]),
       ]},
@@ -4343,10 +4345,10 @@ function buildInverseurSchema({ source1Mono = false, source2Mono = false, utilis
         C("tension_cs_s2", "Tension CS", tensionCourantItem(source2Mono, "V", "Tension CS")),
       ]},
       { key: "mesures_utilisation", title: "Mesures — Utilisation", items: [
-        C("tension_simple_utilisation", "Tension simple", tensionCourantItem(utilisationMono, "V", "Tension")),
+        { ...C("tension_simple_utilisation", "Tension simple", tensionCourantItem(utilisationMono, "V", "Tension")), avecImage: true, formeOnde: true },
         ...(utilisationMono ? [] : [C("tension_utilisation", "Tension composée", tensionCourantItem(false, "V", "Tension"))]),
         C("thdv_utilisation", "Taux de distorsion tension", champsSeuilThdv(utilisationMono ? champsMono("%", "THdV") : champsTriphase("%", "THdV", 1, "max"))),
-        C("courant_utilisation", "Courant", tensionCourantItem(utilisationMono, "A", "Courant")),
+        { ...C("courant_utilisation", "Courant", tensionCourantItem(utilisationMono, "A", "Courant")), avecImage: true, formeOnde: true },
         ...(utilisationMono ? [] : [C("courant_neutre_utilisation", "Courant dans le neutre", [F("in", "IN", "A")])]),
         C("thdi_utilisation", "Taux de distorsion courant", utilisationMono ? champsMono("%", "ThdI") : champsTriphase("%", "ThdI", 1, "moyenne")), // sortie : dépend des charges, pas de seuil
         C("puissance_fp_utilisation", "Puissance (P, S relevés — Q calculé) et cos φ fondamental", cosPhiFondamentalItem(utilisationMono)),
@@ -11703,7 +11705,7 @@ function NotesAnalyseOnduleur({ eq, allSites, rapportDate, section }) {
 }
 function docxNotesOnduleur(eq, allSites, rapportDate, section) {
   let lignes = [];
-  try { lignes = analyseOnduleur(eq, allSites, rapportDate).filter((l) => l.section === section); } catch (e) { return []; }
+  try { lignes = analyseOnduleur(eq, allSites, rapportDate).filter((l) => l.section === section && !l.ecranSeulement); } catch (e) { return []; }
   return lignes.flatMap((l) => [docxNormeNote((l.niveau >= 1 ? "⚠ " : "") + l.texte), docxSpacer(40)]);
 }
 function AutonomieCalculee({ eq }) {
@@ -16554,7 +16556,7 @@ async function genererPlanEssaiRelais(eq) {
   checklistPreparation("Injection secondaire", cfg.mesureSur, cfg.prise, cfg.bornes).forEach((l) => children.push(P(`☐  ${l}`)));
   children.push(docxHeading("Points d'essai", 240, 120));
   const L = [2600, 1500, 2300, 1700, 1500];
-  const ent = (t, i) => new DOCX.TableCell({ width: { size: L[i], type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_ENTETE }, children: [new DOCX.Paragraph({ children: [new DOCX.TextRun({ text: t, bold: true, size: 15, color: DOCX_WHITE })] })] });
+  const ent = (t, i) => new DOCX.TableCell({ width: { size: L[i], type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_TETE_FOND }, children: [new DOCX.Paragraph({ children: [new DOCX.TextRun({ text: t, bold: true, size: 15, color: DOCX_TETE_TEXTE })] })] });
   const cel = (i, t, o = {}) => new DOCX.TableCell({ width: { size: L[i], type: DOCX.WidthType.DXA }, margins: { top: 60, bottom: 60, left: 90, right: 80 }, shading: o.fond, children: (Array.isArray(t) ? t : [t]).map((x) => new DOCX.Paragraph({ children: [new DOCX.TextRun({ text: x || "", size: o.size || 15, bold: !!o.gras, color: o.couleur || DOCX_DARK })] })) });
   const rows = [new DOCX.TableRow({ tableHeader: true, cantSplit: true, children: ["Fonction / essai", "Multiple", "Valeur à injecter", "Attendu", "Mesuré"].map(ent) })];
   seuils.forEach((s, n) => {
@@ -18312,7 +18314,7 @@ async function genererPlanIsolementTransfo(eq, precedent) {
   children.push(P("Température : ________ °C   ·   Hygrométrie : ________ %", { apres: 120 }));
   children.push(docxHeading("Mesures", 240, 120));
   const L = [1500, 3300, 900, 1900, 2000];
-  const ent = (t, i) => new DOCX.TableCell({ width: { size: L[i], type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_ENTETE }, children: [new DOCX.Paragraph({ children: [new DOCX.TextRun({ text: t, bold: true, size: 15, color: DOCX_WHITE })] })] });
+  const ent = (t, i) => new DOCX.TableCell({ width: { size: L[i], type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_TETE_FOND }, children: [new DOCX.Paragraph({ children: [new DOCX.TextRun({ text: t, bold: true, size: 15, color: DOCX_TETE_TEXTE })] })] });
   const cel = (i, lignes, fond, o = {}) => new DOCX.TableCell({ width: { size: L[i], type: DOCX.WidthType.DXA }, margins: { top: 70, bottom: 70, left: 90, right: 80 }, shading: fond, children: (Array.isArray(lignes) ? lignes : [lignes]).map((x) => new DOCX.Paragraph({ spacing: { after: 30 }, children: [new DOCX.TextRun({ text: x || "", size: 15, bold: !!o.gras, color: o.couleur || DOCX_DARK })] })) });
   const anc = precedent ? ((precedent.eq.controles && precedent.eq.controles.mesure_isolement) || {}) : {};
   const rows = [new DOCX.TableRow({ tableHeader: true, cantSplit: true, children: ["Mesure", "Montage MIT520", "Tension", "Repères", "Relevés"].map(ent) })];
@@ -25245,6 +25247,8 @@ const CELL_MARGINS_UNE_LIGNE = { top: 85, bottom: 85, left: 130, right: 120 };
 const DOCX_GREEN = "0F8A5F", DOCX_ORANGE = "B5730A", DOCX_RED = "C0392B", DOCX_WHITE = "FFFFFF", DOCX_LIGHT = "F4F6F8";
 // Tableaux modernisés : en-têtes bleu marine plus fins, lignes alternées très légères, états en pastilles.
 const DOCX_ENTETE = "26364A", DOCX_ZEBRE = "F7F9FB";
+// Refonte du rapport : un seul bleu nuit pour la page de garde, les bandeaux et les blocs sombres ; en-têtes de tableau gris-bleu clair, texte bleu nuit.
+const DOCX_NUIT = "26364A", DOCX_TETE_FOND = "E3EAF2", DOCX_TETE_TEXTE = "26364A";
 const CELL_MARGINS_ENTETE = { top: 70, bottom: 70, left: 130, right: 120 };
 // ----- Charte graphique du rapport — reprise de la présentation commerciale HT Maintenance -----
 // Fond sombre #1A1F26, bleu #0A5DA8, ambre #FFC107, gris argent #C0C6CE ; barre bleue verticale devant les titres, cartes à filet de couleur,
@@ -25336,12 +25340,12 @@ function docxBlocInsecable(enfants) {
   });
 }
 function docxHeading(text, avant = 680, apres = 200) {
+  // Refonte : titre bleu en capitales avec filet bleu dessous, à la largeur des tableaux ; espacements resserrés.
   return new DOCX.Paragraph({
-    spacing: { before: avant, after: apres },
+    spacing: { before: Math.min(avant, 300), after: Math.min(apres, 90) },
     keepNext: true,
-    indent: { left: 170 },
-    border: { left: { color: DOCX_BLUE, space: 9, style: DOCX.BorderStyle.SINGLE, size: 36 } },
-    children: [new DOCX.TextRun({ text: (text || "").toUpperCase(), bold: true, color: DOCX_DARK, size: 24, characterSpacing: 24 })],
+    border: { bottom: { color: DOCX_BLUE, space: 3, style: DOCX.BorderStyle.SINGLE, size: 10 } },
+    children: [new DOCX.TextRun({ text: (text || "").toUpperCase(), bold: true, color: DOCX_BLUE, size: 19 })],
   });
 }
 // Petite note en italique indiquant la norme/référence appliquée pour un contrôle donné — pour
@@ -25518,8 +25522,8 @@ function docxPlanActions(donnees, site) {
     return out;
   }
   const entete = new DOCX.TableRow({ tableHeader: true, cantSplit: true, children: ["Priorité", "Équipement", "Action préconisée", "Délai conseillé"].map((t, i) => new DOCX.TableCell({
-    width: { size: W[i], type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_ENTETE }, borders: { top: a, bottom: a, left: a, right: a },
-    children: [para([new DOCX.TextRun({ text: t.toUpperCase(), bold: true, size: 15, color: DOCX_WHITE, characterSpacing: 20 })], { centre: i === 0 || i === 3 })] })) });
+    width: { size: W[i], type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_TETE_FOND }, borders: { top: a, bottom: a, left: a, right: a },
+    children: [para([new DOCX.TextRun({ text: t.toUpperCase(), bold: true, size: 15, color: DOCX_TETE_TEXTE, characterSpacing: 20 })], { centre: i === 0 || i === 3 })] })) });
   const rows = lignes.map((l, idx) => {
     const p = PRIORITES_PLAN[l.niveau], t = teinteSyntheseRang(p.rang);
     const eq = l.bloc.eq, nom = eq ? nomEquipementSite(eq, site) : "";
@@ -25667,7 +25671,7 @@ function docxAnalyseResonance(a, eq) {
     children: [new DOCX.Paragraph({ alignment: o.centre ? DOCX.AlignmentType.CENTER : undefined, children: [new DOCX.TextRun({ text: String(texte ?? "—"), size: o.size || 17, bold: !!o.bold, color: o.color || DOCX_DARK })] })],
   });
   const tableau = (entetes, largeurs, lignes) => docxTable({ width: { size: W, type: DOCX.WidthType.DXA }, columnWidths: largeurs, rows: [
-    new DOCX.TableRow({ tableHeader: true, cantSplit: true, children: entetes.map((t, i) => cell(t, largeurs[i], { bold: true, color: DOCX_WHITE, fond: DOCX_ENTETE, size: 16 })) }),
+    new DOCX.TableRow({ tableHeader: true, cantSplit: true, children: entetes.map((t, i) => cell(t, largeurs[i], { bold: true, color: DOCX_TETE_TEXTE, fond: DOCX_TETE_FOND, size: 16 })) }),
     ...lignes.map((l) => new DOCX.TableRow({ cantSplit: true, children: l.cellules.map((t, i) => (i === l.cellules.length - 1 && l.niveau !== undefined)
       ? cell(t, largeurs[i], { bold: true, fond: coul(l.niveau).fond, color: coul(l.niveau).texte, size: 16 })
       : cell(t, largeurs[i])) })),
@@ -25745,7 +25749,25 @@ function docxEncartEtat(titre, etat) {
     new DOCX.Paragraph({ ...commun, spacing: { before: 0, after: 0, line: 420 }, children: [new DOCX.TextRun({ text: "\u00A0" + String(etat || "—").toUpperCase() + "\u00A0", bold: true, size: 30, color: c ? c.texte : DOCX_DARK, characterSpacing: 20, shading: { type: DOCX.ShadingType.CLEAR, fill: c ? c.fond : DOCX_LIGHT, color: "auto" } })] }),
   ];
 }
+// Refonte du rapport client — pendant la génération d'une fiche équipement, les notes normatives et explicatives ne sont plus
+// imprimées (elles relèvent de l'annexe technique) et les alertes « ⚠ » sont regroupées dans la ligne « Points de vigilance »
+// de la synthèse de la fiche, au lieu d'encarts répartis dans la page.
+let DOCX_FICHE_EN_COURS = null;
+const DOCX_ESPACEURS = new WeakSet();
+function textesVigilanceNote(texte) {
+  const t = String(texte || "").trim();
+  if (!t.includes("⚠")) return [];
+  const coupe = (x) => x.split(/\s(?:Hypothèses?|Références?)\s*:/)[0].replace(/⚠\s*/g, "").replace(/\s+/g, " ").trim();
+  const morceaux = t.startsWith("⚠") ? [t] : t.split("⚠").slice(1);
+  return morceaux.map(coupe).map((x) => x.replace(/^Point de vigilance\s*[:—-]\s*/i, "")).filter(Boolean).map((x) => x.charAt(0).toUpperCase() + x.slice(1));
+}
+function ajouterVigilanceFiche(texte) {
+  if (!DOCX_FICHE_EN_COURS) return false;
+  textesVigilanceNote(texte).forEach((x) => { if (!DOCX_FICHE_EN_COURS.vigilance.includes(x)) DOCX_FICHE_EN_COURS.vigilance.push(x); });
+  return true;
+}
 function docxNormeNote(texte) {
+  if (ajouterVigilanceFiche(texte)) return null; // retiré de la fiche (voir le filtre de docxEquipementElements)
   const alerte = typeof texte === "string" && texte.trim().startsWith("⚠");
   const accent = alerte ? "B5730A" : "0A5DA8";
   const fond = alerte ? "FDF3E3" : "EEF2F6";
@@ -25847,18 +25869,35 @@ function docxColorerEtat(brut, etat) {
 }
 // Prévision de remplacement des pièces : année en cours + trois années à venir, une case colorée par pièce et par année (vert → orange l'année d'échéance → rouge ensuite).
 // Placée directement sous le synoptique de l'équipement.
+// « Ventilateurs (lot 1) », « (lot 2) », « (lot 3) » de même échéance → « Ventilateurs (lots 1 à 3) ».
+function grouperLotsPieces(lignes) {
+  const out = [];
+  (lignes || []).forEach((l) => {
+    const m = String(l.type || "").match(/^(.*) \(lot (\d+)\)$/);
+    if (!m) { out.push(l); return; }
+    const g = out.find((x) => x._base === m[1] && x.annee === l.annee);
+    if (g) g._lots.push(Number(m[2])); else out.push({ ...l, _base: m[1], _lots: [Number(m[2])] });
+  });
+  return out.map((l) => {
+    if (!l._lots) return l;
+    const lots = [...l._lots].sort((a, b) => a - b);
+    const suite = lots.every((v, i) => !i || v === lots[i - 1] + 1);
+    const txt = lots.length === 1 ? `lot ${lots[0]}` : suite ? `lots ${lots[0]} à ${lots[lots.length - 1]}` : `lots ${lots.slice(0, -1).join(", ")} et ${lots[lots.length - 1]}`;
+    return { ...l, type: `${l._base} (${txt})` };
+  });
+}
 function docxPrevisionRemplacementTable(lignes) {
-  const p = previsionRemplacement(lignes);
+  const p = previsionRemplacement(grouperLotsPieces(lignes));
   if (p.items.length === 0) return null;
-  const largeurs = [3500, 1000, 1275, 1275, 1275, 1275];
+  const largeurs = [3300, 1200, 1275, 1275, 1275, 1275];
   const enTete = new DOCX.TableRow({ tableHeader: true, cantSplit: true, children: [
     ...["Pièce", "Échéance"].map((h, i) => new DOCX.TableCell({
-      width: { size: largeurs[i], type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_ENTETE }, verticalAlign: DOCX.VerticalAlign.CENTER,
-      children: [new DOCX.Paragraph({ keepNext: true, alignment: i === 0 ? DOCX.AlignmentType.LEFT : DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text: h, bold: true, size: 17, color: DOCX_WHITE })] })],
+      width: { size: largeurs[i], type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_TETE_FOND }, verticalAlign: DOCX.VerticalAlign.CENTER,
+      children: [new DOCX.Paragraph({ keepNext: true, alignment: i === 0 ? DOCX.AlignmentType.LEFT : DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text: h, bold: true, size: 17, color: DOCX_TETE_TEXTE })] })],
     })),
     ...p.annees.map((a, i) => new DOCX.TableCell({
-      width: { size: largeurs[i + 2], type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_ENTETE }, verticalAlign: DOCX.VerticalAlign.CENTER,
-      children: [new DOCX.Paragraph({ keepNext: true, alignment: DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text: String(a), bold: true, size: 17, color: DOCX_WHITE })] }),
+      width: { size: largeurs[i + 2], type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_TETE_FOND }, verticalAlign: DOCX.VerticalAlign.CENTER,
+      children: [new DOCX.Paragraph({ keepNext: true, alignment: DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text: String(a), bold: true, size: 17, color: DOCX_TETE_TEXTE })] }),
         ...(i === 0 ? [new DOCX.Paragraph({ keepNext: true, alignment: DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text: "en cours", size: 13, color: DOCX_SILVER })] })] : [])],
     })),
   ] });
@@ -25869,7 +25908,7 @@ function docxPrevisionRemplacementTable(lignes) {
       const couleur = COULEURS_PREVISION[e];
       return new DOCX.TableCell({
         width: { size: largeurs[c + 2], type: DOCX.WidthType.DXA }, margins: CELL_MARGINS, verticalAlign: DOCX.VerticalAlign.CENTER, shading: { type: DOCX.ShadingType.CLEAR, fill: couleur.fond },
-        children: [new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text: couleur.symbole, bold: true, size: e === "ok" ? 16 : 20, color: couleur.texte })] })],
+        children: [new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text: e === "rouge" ? "⚠\uFE0E" : couleur.symbole, bold: true, size: e === "ok" ? 16 : 20, color: couleur.texte })] })],
       });
     }),
   ] }));
@@ -25938,8 +25977,8 @@ function docxTableauSeuilsRelais(seuils) {
   const L = avecGr ? L0 : [L0[0] + L0[1], 0, ...L0.slice(2)];
   const marges = { top: 70, bottom: 70, left: 90, right: 80 };
   const entete = (t, i) => new DOCX.TableCell({
-    width: { size: L[i], type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_ENTETE }, verticalAlign: DOCX.VerticalAlign.CENTER,
-    children: [new DOCX.Paragraph({ keepNext: true, alignment: i === 0 ? DOCX.AlignmentType.LEFT : DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text: t, bold: true, size: 15, color: DOCX_WHITE })] })],
+    width: { size: L[i], type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_TETE_FOND }, verticalAlign: DOCX.VerticalAlign.CENTER,
+    children: [new DOCX.Paragraph({ keepNext: true, alignment: i === 0 ? DOCX.AlignmentType.LEFT : DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text: t, bold: true, size: 15, color: DOCX_TETE_TEXTE })] })],
   });
   const cellule = (i, enfants, fond) => new DOCX.TableCell({ width: { size: L[i], type: DOCX.WidthType.DXA }, margins: marges, verticalAlign: DOCX.VerticalAlign.CENTER, shading: fond, children: enfants });
   const valeur = (t, opts = {}) => new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text: t === "" || t === null || t === undefined ? "—" : String(t), size: 16, bold: !!opts.gras, color: t === "" || t === null || t === undefined ? "B0B8C1" : (opts.couleur || DOCX_DARK) })] });
@@ -26006,7 +26045,7 @@ function docxControlRowsDense(label, detail, action, etat, isAlternate, garderAv
   const parts = detail.filter((p) => p && String(p.text ?? "").trim());
   const anomalie = teinteAnomalieDocx(etat);
   const fond = anomalie ? { type: DOCX.ShadingType.CLEAR, fill: anomalie.fond } : isAlternate ? { type: DOCX.ShadingType.CLEAR, fill: DOCX_ZEBRE } : undefined;
-  const couleurEtat = (e) => (e === "bad" ? DOCX_RED : e === "warning" ? DOCX_ORANGE : e === "ok" ? DOCX_GREEN : DOCX_DARK);
+  const couleurEtat = (e) => (e === "bad" || e === "warning" ? DOCX_RED : DOCX_DARK); // valeur en défaut en rouge, valeur conforme en noir
   const courts = [], longs = [];
   const decoupe = parts.map((p) => { const t = String(p.text), k = t.indexOf(" : "); return { cle: k > 0 ? t.slice(0, k) : "", val: k > 0 ? t.slice(k + 3) : t, etat: p.etat }; });
   // Mesures par phase regroupées sur une ligne (L1 · L2 · L3), tolérance min / max sur une autre.
@@ -26021,11 +26060,11 @@ function docxControlRowsDense(label, detail, action, etat, isAlternate, garderAv
         const u = unite(p.val);
         const runs = [];
         phases.forEach((q, i) => {
-          if (i) runs.push(new DOCX.TextRun({ text: "   ", size: 16 }));
-          runs.push(new DOCX.TextRun({ text: q.cle + " ", size: 15, color: "6B7785" }));
+          if (i) runs.push(new DOCX.TextRun({ text: " · ", size: 16, color: "6B7785" }));
+          runs.push(new DOCX.TextRun({ text: q.cle + " :\u00A0", size: 15, color: "6B7785" }));
           runs.push(new DOCX.TextRun({ text: phases.every((x) => unite(x.val) === u) ? nombre(q.val) : q.val, size: 16, bold: true, color: couleurEtat(q.etat) }));
         });
-        if (u && phases.every((x) => unite(x.val) === u)) runs.push(new DOCX.TextRun({ text: " " + u, size: 15, color: "6B7785" }));
+        if (u && phases.every((x) => unite(x.val) === u)) runs.push(new DOCX.TextRun({ text: "\u00A0" + u, size: 15, color: "6B7785" }));
         const nb = (v) => numOf(String(v).replace(",", "."));
         const seuilMax = decoupe.find((x) => /^Seuil( max| maximum)?/i.test(x.cle) && unite(x.val) === u && nb(nombre(x.val)) !== null);
         const reference = decoupe.find((x) => /référence/i.test(x.cle) && unite(x.val) === u && nb(nombre(x.val)) !== null);
@@ -26033,7 +26072,7 @@ function docxControlRowsDense(label, detail, action, etat, isAlternate, garderAv
           : seuilMax ? { min: 0, max: nb(nombre(seuilMax.val)) } : null;
         const barres = phases.length >= 2 && phases.every((x) => unite(x.val) === u) ? miniBarresPng(phases.map((q) => ({ v: nb(nombre(q.val)), etat: q.etat })), tol, reference ? nb(nombre(reference.val)) : null) : null;
         const imgBarres = barres ? docxImage(barres.dataUrl, barres.w, barres.h) : null;
-        if (imgBarres) runs.push(new DOCX.TextRun({ text: "     ", size: 16 }), imgBarres);
+        if (imgBarres && !DOCX_FICHE_EN_COURS) runs.push(new DOCX.TextRun({ text: "     ", size: 16 }), imgBarres); // rapport client : bargraphe en annexe technique
         longs.unshift({ cle: "Mesures", runs });
       }
       if (p === tolMin) {
@@ -26110,8 +26149,8 @@ function docxControlTableCompact(rows) {
       const runs = [];
       detail.forEach((p, i) => {
         if (i > 0) runs.push(new DOCX.TextRun({ text: "  ·  ", size: 15, color: "707070", italics: true }));
-        const couleur = p.etat === "bad" ? "C0392B" : p.etat === "warning" ? "B5730A" : p.etat === "ok" ? "0F8A5F" : "666666";
-        runs.push(new DOCX.TextRun({ text: p.text, size: 15, color: couleur, italics: true, ...(p.etat === "bad" ? { bold: true } : {}) }));
+        const defaut = p.etat === "bad" || p.etat === "warning";
+        runs.push(new DOCX.TextRun({ text: p.text, size: 15, color: defaut ? DOCX_RED : "666666", italics: !defaut, ...(defaut ? { bold: true } : {}) }));
       });
       paragraphes.push(new DOCX.Paragraph({ spacing: { before: 0, after: action ? 20 : 0 }, children: runs }));
     } else if (detail && !Array.isArray(detail)) {
@@ -26134,9 +26173,11 @@ function docxControlTableCompact(rows) {
   if (attente) lignes.push({ paire: [attente, null] });
   return docxTable({
     width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, columnWidths: L,
-    rows: lignes.map((l, i) => { const z = i % 2 === 1 ? DOCX_ZEBRE : undefined; return new DOCX.TableRow({ cantSplit: true, children: l.pleine
-      ? [cellLabel(l.pleine, L[0] + L[1] + L[2], 3, false, z), cellEtat(l.pleine[3], L[3], z)]
-      : [cellLabel(l.paire[0], L[0], 1, false, z), cellEtat(l.paire[0][3], L[1], z), cellLabel(l.paire[1], L[2], 1, true, z), l.paire[1] ? cellEtat(l.paire[1][3], L[3], z) : new DOCX.TableCell({ width: { size: L[3], type: DOCX.WidthType.DXA }, shading: z ? { type: DOCX.ShadingType.CLEAR, fill: z } : undefined, borders: { top: aucune, bottom: aucune, left: aucune, right: aucune }, children: [docxMiniParagraphe()] })] }); }),
+    rows: lignes.map((l, i) => { const z = i % 2 === 1 ? DOCX_ZEBRE : undefined;
+      const fr = (r) => (DOCX_FICHE_EN_COURS && r && teinteAnomalieDocx(r[3]) ? teinteAnomalieDocx(r[3]).fond : z); // anomalie : ligne teintée
+      return new DOCX.TableRow({ cantSplit: true, children: l.pleine
+      ? [cellLabel(l.pleine, L[0] + L[1] + L[2], 3, false, fr(l.pleine)), cellEtat(l.pleine[3], L[3], fr(l.pleine))]
+      : [cellLabel(l.paire[0], L[0], 1, false, fr(l.paire[0])), cellEtat(l.paire[0][3], L[1], fr(l.paire[0])), cellLabel(l.paire[1], L[2], 1, true, fr(l.paire[1])), l.paire[1] ? cellEtat(l.paire[1][3], L[3], fr(l.paire[1])) : new DOCX.TableCell({ width: { size: L[3], type: DOCX.WidthType.DXA }, shading: z ? { type: DOCX.ShadingType.CLEAR, fill: z } : undefined, borders: { top: aucune, bottom: aucune, left: aucune, right: aucune }, children: [docxMiniParagraphe()] })] }); }),
   });
 }
 // Tableau de contrôles « automatique » : les suites d'au moins deux contrôles conformes sans mesure ni action sont placées
@@ -26150,7 +26191,8 @@ function docxControlesAuto(rows) {
     const s = simple(r), g = groupes[groupes.length - 1];
     if (g && g.simple === s) g.rows.push(r); else groupes.push({ simple: s, rows: [r] });
   });
-  // Un contrôle simple isolé reste dans le tableau ligne par ligne voisin.
+  // Rapport client : dès qu'un contrôle porte une mesure, toute la liste tient dans un seul tableau Contrôle | Mesures | Attendu | État (un seul en-tête).
+  if (DOCX_FICHE_EN_COURS && groupes.some((g) => !g.simple)) { const t = docxTableMesuresClient(rows); return t ? [t] : []; }
   const fusion = [];
   groupes.forEach((g) => {
     const prec = fusion[fusion.length - 1];
@@ -26165,7 +26207,222 @@ function docxControlesAuto(rows) {
   });
   return out;
 }
+// Refonte du rapport client — contrôles avec mesures en tableau compact : Contrôle | Mesures | Attendu | État.
+// Les mesures par phase tiennent sur une ligne (« L1 : 54 · L2 : 240 · L3 : 80 µΩ »), les valeurs de référence passent dans « Attendu »,
+// les phrases d'analyse (appréciation, calcul, valeur corrigée…) ne sont reprises que si elles signalent un défaut (première phrase, en rouge).
+const RE_CLE_PHASE_CLIENT = /^(?:(.*\S)\s+)?(L[123]|N|U12|U23|U31|V[123])$/;
+const RE_CLE_ATTENDU_CLIENT = /(seuil|tolérance|référence|repère|admis|attendu|nominal|constructeur|limite)/i;
+const RE_CLE_ANALYSE_CLIENT = /^(appréciation|ir corrigé|calcul|comparaison|aide)/i;
+function premierePhraseClient(t) {
+  const x = String(t || "").replace(/^[⚠✓✔]︎?\s*/, "").trim();
+  const m = x.match(/^(.*?[.!?])(\s|$)/);
+  return (m ? m[1] : x).trim();
+}
+function docxTableMesuresClient(rowsEntree, garderAvecSuite = false) {
+  // rowsEntree : lignes [libellé, détail, action, état] et, éventuellement, intertitres { intertitre: "…" } (sous-groupes du chapitre).
+  const decoupe = (r) => {
+    const brutes = Array.isArray(r[1]) ? r[1].filter((p) => p && String(p.text ?? "").trim()) : String(r[1] || "").trim() ? [{ text: String(r[1]).trim() }] : [];
+    return brutes.map((p) => { const t = String(p.text), k = t.indexOf(" : "); return { cle: k > 0 ? t.slice(0, k).trim() : "", val: k > 0 ? t.slice(k + 3).trim() : t.trim(), etat: p.etat }; });
+  };
+  const sansMesure = (r) => !r.intertitre && !decoupe(r).length;
+  const lignesMesure = rowsEntree.filter((r) => !r.intertitre && !sansMesure(r));
+  if (!lignesMesure.length) {
+    // Aucun contrôle mesuré : simple liste ✓, deux contrôles par ligne.
+    const simples = rowsEntree.filter((r) => !r.intertitre);
+    return simples.length ? docxControlTableCompact(simples) : null;
+  }
+  // Contrôles sans mesure : rejoignent la liste « Contrôles réalisés » de la fiche (famille = chapitre en cours).
+  const ctx = DOCX_FICHE_EN_COURS;
+  rowsEntree.filter(sansMesure).forEach((r) => { if (ctx) ctx.simples.push({ famille: ctx.section || "Autres contrôles", row: [r[0], "", r[2], r[3]] }); });
+  const rows = [];
+  rowsEntree.forEach((r, k) => {
+    if (!r.intertitre) { if (!sansMesure(r)) rows.push(r); return; }
+    const fin = rowsEntree.findIndex((x, n) => n > k && x.intertitre);
+    if (rowsEntree.slice(k + 1, fin < 0 ? undefined : fin).some((x) => !sansMesure(x))) rows.push(r); // intertitre gardé s'il reste une mesure dessous
+  });
+  const W = [2750, 3950, 1800, 1100];
+  const filet = { style: DOCX.BorderStyle.SINGLE, size: 4, color: "E2E6EB" };
+  const bords = { top: filet, bottom: filet, left: filet, right: filet };
+  const gris = (t) => new DOCX.TextRun({ text: t, size: 15, color: "6B7785" });
+  const val = (t, defaut) => new DOCX.TextRun({ text: t, size: 16, bold: true, color: defaut ? DOCX_RED : DOCX_DARK });
+  const dec = (v) => { const m = String(v).trim().match(/^([-+]?[\d.,]+)\s*(.*)$/); return m ? { n: m[1], u: m[2] } : { n: String(v).trim(), u: "" }; };
+  const estDefaut = (p) => p.etat === "bad" || p.etat === "warning";
+  const para = (runs, garder, o = {}) => new DOCX.Paragraph({ keepNext: garder, keepLines: true, alignment: o.centre ? DOCX.AlignmentType.CENTER : undefined, spacing: { before: 0, after: 0, line: 240 }, children: runs });
+  const marges = { top: 30, bottom: 30, left: 90, right: 70 };
+  const entete = new DOCX.TableRow({ tableHeader: true, cantSplit: true, children: ["Contrôle", "Mesures", "Attendu", "État"].map((h, i) => new DOCX.TableCell({
+    width: { size: W[i], type: DOCX.WidthType.DXA }, margins: marges, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_TETE_FOND }, borders: bords,
+    children: [para([new DOCX.TextRun({ text: h.toUpperCase(), bold: true, size: 14, color: DOCX_TETE_TEXTE, characterSpacing: 10 })], true, { centre: i === 3 })] })) });
+  let zebre = 0;
+  const corps = rows.map((r, i) => {
+    const garder = garderAvecSuite || (rows.length <= 10 ? i < rows.length - 1 : i < 2);
+    if (r.intertitre) {
+      zebre = 0;
+      return new DOCX.TableRow({ cantSplit: true, children: [new DOCX.TableCell({ columnSpan: 4, width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, margins: marges, borders: bords,
+        shading: { type: DOCX.ShadingType.CLEAR, fill: "F4F6F8" }, children: [para([new DOCX.TextRun({ text: r.intertitre, bold: true, size: 15, color: DOCX_NUIT })], true)] })] });
+    }
+    const [label, , action, etat] = r;
+    const parts = decoupe(r);
+    const mesures = [], attendus = [], alertes = [], groupes = new Map();
+    let courant = "";
+    parts.forEach((p) => {
+      if (RE_CLE_ANALYSE_CLIENT.test(p.cle) || (!p.cle && /^[✓✔⚠]/.test(p.val))) { if (estDefaut(p)) alertes.push(premierePhraseClient(p.val)); return; }
+      if (/^courant d'essai/i.test(p.cle)) { courant = p.val; return; }
+      const m = p.cle.match(RE_CLE_PHASE_CLIENT);
+      if (m) { const g = m[1] || ""; if (!groupes.has(g)) { groupes.set(g, []); mesures.push({ groupe: g }); } groupes.get(g).push({ ph: m[2], ...p }); return; }
+      if (p.cle && RE_CLE_ATTENDU_CLIENT.test(p.cle)) { attendus.push(p); return; }
+      mesures.push(p);
+    });
+    // Mesures : une seule ligne, valeurs séparées par « · ».
+    const runs = [];
+    mesures.forEach((p, k) => {
+      if (k) runs.push(gris("  ·  "));
+      if (p.groupe === undefined) { if (p.cle) runs.push(gris(p.cle + " : ")); runs.push(val(p.val, estDefaut(p))); return; }
+      const ph = groupes.get(p.groupe);
+      const u = dec(ph[0].val).u, memeUnite = ph.every((q) => dec(q.val).u === u);
+      if (p.groupe) runs.push(gris(p.groupe + " "));
+      ph.forEach((q, n) => { if (n) runs.push(gris(" · ")); runs.push(gris(q.ph + " : "), val(memeUnite ? dec(q.val).n : q.val, estDefaut(q))); });
+      if (memeUnite && u) runs.push(gris(" " + u));
+    });
+    const parasMesures = runs.length ? [para(runs, garder)] : [];
+    alertes.forEach((t) => parasMesures.push(para([new DOCX.TextRun({ text: "⚠︎ " + t, size: 15, bold: true, color: DOCX_RED })], garder)));
+    // Attendu : une seule valeur — tolérance min–max, sinon seuil, sinon référence constructeur ± écart admis, sinon repère.
+    const trouve = (re) => attendus.find((p) => re.test(p.cle));
+    const tolMin = trouve(/^tolérance min/i), tolMax = trouve(/^tolérance max/i), seuil = trouve(/^seuil/i), ref = trouve(/référence/i), ecart = trouve(/^écart admis/i), repere = trouve(/^repère/i);
+    let attendu = "";
+    if (tolMin && tolMax) { const a = dec(tolMin.val), b = dec(tolMax.val); attendu = a.u === b.u ? `${a.n} – ${b.n} ${b.u}`.trim() : `${tolMin.val} – ${tolMax.val}`; }
+    else if (seuil) attendu = "≤ " + seuil.val;
+    else if (ref) attendu = ref.val + (ecart ? ` ± ${ecart.val}` : "");
+    else if (repere) attendu = "≥ " + repere.val;
+    else if (attendus.length) attendu = attendus[0].val;
+    const an = teinteAnomalieDocx(etat);
+    const fond = an ? { type: DOCX.ShadingType.CLEAR, fill: an.fond } : zebre++ % 2 ? { type: DOCX.ShadingType.CLEAR, fill: DOCX_ZEBRE } : undefined;
+    const cell = (k, enfants, o = {}) => new DOCX.TableCell({ width: { size: W[k], type: DOCX.WidthType.DXA }, margins: marges, shading: fond,
+      verticalAlign: DOCX.VerticalAlign.CENTER, borders: o.barre ? { ...bords, left: { style: DOCX.BorderStyle.SINGLE, size: 24, color: o.barre } } : bords,
+      children: enfants.length ? enfants : [para([gris("—")], garder, o)] });
+    const act = String(action || "").trim();
+    return new DOCX.TableRow({ cantSplit: true, children: [
+      cell(0, [para([new DOCX.TextRun({ text: String(label || "") + (courant ? ` (${courant})` : ""), size: 16, bold: !!an, color: DOCX_DARK })], garder),
+        ...(act ? [para([new DOCX.TextRun({ text: "Action : " + act, size: 14, italics: true, color: "4A5563" })], garder)] : [])], { barre: an && an.barre }),
+      cell(1, parasMesures),
+      cell(2, attendu ? [para([val(attendu, false)], garder)] : []),
+      cell(3, [etat ? docxPastilleEtat(etat, { garder }) : docxMiniParagraphe()], { centre: true }),
+    ] });
+  });
+  return docxTable({ width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, columnWidths: W, rows: [entete, ...corps] });
+}
+// Refonte du rapport client — formes d'onde (copies d'écran de l'analyseur) jointes aux mesures de tension / courant des équipements de conversion.
+function docxFormesOndeSection(eq, sec) {
+  const photos = (sec.items || []).filter((it) => it.formeOnde).flatMap((it) => ((((eq.controles || {})[sec.key] || {})[it.key] || {}).photos || [])
+    .filter((p) => p && p.dataUrl).map((p) => ({ ...p, legende: String(p.caption || p.legende || "").trim() || `Forme d'onde — ${String(it.label).toLowerCase()}` })));
+  if (!photos.length) return [];
+  const g = docxGrillePhotos(photos, { colonnes: 2, largeur: 290, hauteur: 190, serre: true, centre: true });
+  return g ? [new DOCX.Paragraph({ keepNext: true, spacing: { before: 100, after: 40 }, children: [new DOCX.TextRun({ text: "Formes d'onde", bold: true, size: 16, color: DOCX_NUIT })] }), g, docxSpacer(60)] : [];
+}
+// Refonte du rapport client — organes internes de la batterie de compensation : Organe | Type / référence | Tension | Contrôle | État.
+function docxOrganesCompensation(eq) {
+  if (!TYPES_AVEC_GRADINS.includes(eq.type)) return [];
+  const id = eq.identification || {}, c = eq.controles || {};
+  const et = (sk, ik) => (((c[sk] || {})[ik] || {}).etat) || "";
+  const pire = (...e) => e.filter(Boolean).reduce((a, b) => ((RANK_OF[b] ?? -1) > (RANK_OF[a] ?? -1) ? b : a), "");
+  const gradins = (c.gradins_dynamique || []).filter((g) => g.label && !estGradinSVG(g));
+  const reg = ((c.securite_automatismes || {}).type_regulateur || {}).fields || {};
+  const vent = ((c.usure || {}).ventilation_usure || {}).fields || {};
+  const selfs = String(id.selfsBatterie || "").trim();
+  const lignes = [
+    ["Condensateurs", [id.technologieCompensation, numOf(id.qn) !== null && `Qn ${id.qn} kVAR`, gradins.length && `${gradins.length} gradin${gradins.length > 1 ? "s" : ""}`].filter(Boolean).join(" · "), id.tensionCondensateurs ? `${id.tensionCondensateurs} V` : "", "Courants et capacités par gradin", pire(...gradins.map((g) => g.etat))],
+    ...(/^Oui/.test(selfs) ? [["Selfs anti-harmoniques", selfs.replace(/^Oui\s*—\s*/, "accord "), "", "Contrôle visuel et thermographie", ""]] : []),
+    ["Protection des gradins", id.protectionGradins || "", "", "Contrôle visuel", ""],
+    ["Contacteurs", "", "", "État des contacts", et("mecaniques", "etat_contacts_batt")],
+    ["Résistances de décharge", "", "", "Présence et état", et("mecaniques", "resistances_decharge")],
+    ["Régulateur varmétrique", [reg.type, reg.modele, reg.reference].filter(Boolean).join(" · "), "", "Affichage, enclenchements automatique et manuel", pire(et("securite_automatismes", "correspondance_affichage"), et("securite_automatismes", "enclenchement_auto"), et("securite_automatismes", "enclenchement_manuel"))],
+    ["Ventilation", vent.reference || "", "", "Test de fonctionnement", et("mecaniques", "test_ventilateur")],
+  ].filter((l) => l[1] || l[4]);
+  if (!lignes.length) return [];
+  const W = [2100, 2750, 950, 2600, 1200];
+  const filet = { style: DOCX.BorderStyle.SINGLE, size: 4, color: "E2E6EB" };
+  const bords = { top: filet, bottom: filet, left: filet, right: filet };
+  const marges = { top: 30, bottom: 30, left: 90, right: 70 };
+  const cell = (k, enfant, o = {}) => new DOCX.TableCell({ width: { size: W[k], type: DOCX.WidthType.DXA }, margins: marges, borders: bords, verticalAlign: DOCX.VerticalAlign.CENTER,
+    shading: o.entete ? { type: DOCX.ShadingType.CLEAR, fill: DOCX_TETE_FOND } : o.zebre ? { type: DOCX.ShadingType.CLEAR, fill: DOCX_ZEBRE } : undefined, children: [enfant] });
+  const p = (t, o = {}) => new DOCX.Paragraph({ keepNext: true, alignment: o.centre ? DOCX.AlignmentType.CENTER : undefined, spacing: { before: 0, after: 0 }, children: [new DOCX.TextRun({ text: t || "—", size: o.entete ? 14 : 16, bold: !!o.entete || !!o.gras, color: o.entete ? DOCX_TETE_TEXTE : t ? DOCX_DARK : "8A94A0", characterSpacing: o.entete ? 10 : 0 })] });
+  const rows = [new DOCX.TableRow({ tableHeader: true, cantSplit: true, children: ["ORGANE", "TYPE / RÉFÉRENCE", "TENSION", "CONTRÔLE", "ÉTAT"].map((t, k) => cell(k, p(t, { entete: true, centre: k === 4 }), { entete: true })) }),
+    ...lignes.map((l, i) => new DOCX.TableRow({ cantSplit: true, children: [cell(0, p(l[0], { gras: true }), { zebre: i % 2 }), cell(1, p(l[1]), { zebre: i % 2 }), cell(2, p(l[2]), { zebre: i % 2 }), cell(3, p(l[3]), { zebre: i % 2 }),
+      cell(4, l[4] ? docxPastilleEtat(l[4], { garder: true }) : p("", { centre: true }), { zebre: i % 2 })] }))];
+  return [docxHeading("Organes internes", 160, 60), docxTable({ width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, columnWidths: W, rows })];
+}
+// Refonte du rapport client — historique sur 3 ans sous le chapitre, seulement s'il existe des visites précédentes :
+// résistances de contacts et d'enroulements (par phase), fusibles HTA installés (résistance moyenne), isolement.
+const CLES_HISTO_PHASES = ["resistance_contact_chambres", "resistances_contacts", "resistance_jonctions", "resistance_enroulements_primaire", "resistance_enroulements_secondaire"];
+function docxHistoriqueSection(eq, sec, allSites, rapportDate) {
+  try {
+    const lig = eq.lignageId || eq.id;
+    const anneeRef = Number(String(rapportDate || new Date().toISOString()).slice(0, 4));
+    const visites = [];
+    (allSites || []).forEach((st) => (st.equipements || []).forEach((e) => {
+      if (e.id === eq.id || (e.lignageId || e.id) !== lig) return;
+      const d = (st.rapport && st.rapport.date) || "";
+      if (!/^\d{4}/.test(d) || (rapportDate && d >= rapportDate) || Number(d.slice(0, 4)) < anneeRef - 2) return;
+      visites.push({ date: d, eq: e });
+    }));
+    if (!visites.length) return [];
+    visites.sort((a, b) => a.date.localeCompare(b.date));
+    const serie = [...visites.slice(-2), { date: rapportDate || "", eq }];
+    const lire = (e, it) => ((((e.controles || {})[sec.key] || {})[it.key] || {}).fields) || {};
+    const fmt = (n) => { if (n === null || n === undefined) return "—"; const a = Math.abs(n), p = a >= 100 ? 1 : a >= 10 ? 10 : 1000; return String(Math.round(n * p) / p).replace(".", ","); };
+    const lignes = [];
+    if (sec.key === "gradins") {
+      const qTotale = (e) => { const t = (((e.controles || {}).gradins_dynamique) || []).filter((g) => g.label && !estGradinSVG(g)).map((g) => gradinPuissances(g, estBatterieMono(e)).total).filter((v) => v !== null); return t.length ? t.reduce((a, b) => a + b, 0) : null; };
+      const vals = serie.map((v) => qTotale(v.eq));
+      if (vals[vals.length - 1] !== null) lignes.push({ libelle: "Q totale des gradins", vals, u: "kVAR" });
+    }
+    (sec.items || []).forEach((it) => {
+      if (it.key === "tension_arret") {
+        const vals = serie.map((v) => numOf(lire(v.eq, it).v));
+        if (vals[vals.length - 1] !== null) lignes.push({ libelle: "Tension en fin de décharge", vals, u: "V" });
+        return;
+      }
+      const unite = (k) => ((it.fields || []).find((f) => f.key === k) || {}).unit || "";
+      if (CLES_HISTO_PHASES.includes(it.key)) {
+        ["l1", "l2", "l3", "n"].forEach((k) => {
+          const vals = serie.map((v) => numOf(lire(v.eq, it)[k]));
+          if (vals[vals.length - 1] !== null) lignes.push({ libelle: `${it.label} ${k.toUpperCase()}`, vals, u: unite(k) });
+        });
+      } else if (it.key === "fusibles_installes") {
+        const vals = serie.map((v) => { const f = lire(v.eq, it); const x = ["l1", "l2", "l3"].map((k) => numOf(f[k])).filter((y) => y !== null); return x.length ? x.reduce((a, b) => a + b, 0) / x.length : null; });
+        if (vals[vals.length - 1] !== null) lignes.push({ libelle: `${it.label} — résistance moyenne`, vals, u: unite("l1") });
+      } else if (sec.key === "mesure_isolement") {
+        const vals = serie.map((v) => numOf(lire(v.eq, it).valeur));
+        const u = String(lire(eq, it).unite || "").trim();
+        if (vals[vals.length - 1] !== null) lignes.push({ libelle: it.label, vals, u });
+      }
+    });
+    const utiles = lignes.filter((l) => l.vals.slice(0, -1).some((v) => v !== null));
+    if (!utiles.length) return [];
+    const annees = serie.map((v) => v.date.slice(0, 4));
+    const doublon = new Set(annees).size < annees.length;
+    const titres = serie.map((v) => (doublon ? `${v.date.slice(5, 7)}/${v.date.slice(0, 4)}` : v.date.slice(0, 4)));
+    const tendance = (vals) => {
+      const x = vals.find((v) => v !== null), z = vals[vals.length - 1];
+      if (x === null || x === undefined || z === null || !x) return "—";
+      const r = ((z - x) / Math.abs(x)) * 100;
+      return Math.abs(r) < 3 ? "stable" : r > 0 ? `en hausse (+${Math.round(r)} %)` : `en baisse (${Math.round(r)} %)`;
+    };
+    const nb = serie.length, Wv = 1350, Wt = 2100, W = [TABLE_WIDTH - Wv * nb - Wt, ...Array(nb).fill(Wv), Wt];
+    const filet = { style: DOCX.BorderStyle.SINGLE, size: 4, color: "E2E6EB" };
+    const bords = { top: filet, bottom: filet, left: filet, right: filet };
+    const cell = (k, t, o = {}) => new DOCX.TableCell({ width: { size: W[k], type: DOCX.WidthType.DXA }, margins: o.entete ? CELL_MARGINS_ENTETE : { top: 40, bottom: 40, left: 100, right: 80 }, borders: bords,
+      shading: o.entete ? { type: DOCX.ShadingType.CLEAR, fill: DOCX_TETE_FOND } : o.zebre ? { type: DOCX.ShadingType.CLEAR, fill: DOCX_ZEBRE } : undefined,
+      children: [new DOCX.Paragraph({ keepNext: o.garder, alignment: k > 0 && k <= nb ? DOCX.AlignmentType.CENTER : DOCX.AlignmentType.LEFT, children: [new DOCX.TextRun({ text: t, size: o.entete ? 14 : 16, bold: !!o.entete || !!o.gras, color: o.entete ? DOCX_TETE_TEXTE : DOCX_DARK })] })] });
+    const rows = [new DOCX.TableRow({ tableHeader: true, cantSplit: true, children: ["MESURE", ...titres, "TENDANCE"].map((t, k) => cell(k, t, { entete: true, garder: true })) }),
+      ...utiles.map((l, i) => new DOCX.TableRow({ cantSplit: true, children: [cell(0, l.libelle, { zebre: i % 2, garder: i < utiles.length - 1 }),
+        ...l.vals.map((v, k) => cell(k + 1, v === null ? "—" : `${fmt(v)} ${l.u}`.trim(), { zebre: i % 2, gras: k === nb - 1, garder: i < utiles.length - 1 })),
+        cell(nb + 1, tendance(l.vals), { zebre: i % 2, garder: i < utiles.length - 1 })] }))];
+    return [new DOCX.Paragraph({ keepNext: true, spacing: { before: 100, after: 40 }, children: [new DOCX.TextRun({ text: "Historique sur 3 ans", bold: true, size: 16, color: DOCX_NUIT })] }),
+      docxTable({ width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, columnWidths: W, rows }), docxSpacer(60)];
+  } catch (e) { return []; }
+}
 function docxControlTable(rows, garderAvecSuite = false) {
+  if (DOCX_FICHE_EN_COURS) return docxTableMesuresClient(rows, garderAvecSuite);
   if (rows.length === 0) return null;
   return docxTable({ width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, columnWidths: COLONNES_CONTROLE, rows: rows.flatMap((r, i) => {
     const garder = garderAvecSuite || (rows.length <= 8 ? i < rows.length - 1 : i < 2);
@@ -26195,6 +26452,14 @@ const DOCX_ETAT_COULEURS = {
 // Le fond est porté par le texte lui-même : si un logiciel l'ignorait, il reste le point et le libellé en couleur, toujours lisibles.
 function docxPastilleEtat(etat, { taille = 15, garder = false } = {}) {
   const c = DOCX_ETAT_COULEURS[cleEtatDocx(etat)];
+  if (DOCX_FICHE_EN_COURS) {
+    // Rapport client (fiches) : ✓ pour un contrôle conforme, « ● Dégradé / Défaillant » en couleur, autres états en gris.
+    const rang = RANK_OF[etat];
+    const runs = rang === 0 ? [new DOCX.TextRun({ text: "✓", bold: true, size: taille + 5, color: DOCX_GREEN })]
+      : rang >= 1 ? [new DOCX.TextRun({ text: "●\u00A0" + String(etat), bold: true, size: taille + 1, color: rang >= 2 ? DOCX_RED : DOCX_ORANGE })]
+      : [new DOCX.TextRun({ text: String(etat || "—"), size: taille + 1, color: "8A94A0" })];
+    return new DOCX.Paragraph({ keepNext: garder, alignment: DOCX.AlignmentType.CENTER, spacing: { before: 0, after: 0 }, children: runs });
+  }
   const texte = c ? c.texte : "5A6573", fond = c ? c.fond : "EEF1F4";
   const ombre = { type: DOCX.ShadingType.CLEAR, fill: fond, color: "auto" };
   return new DOCX.Paragraph({ keepNext: garder, alignment: DOCX.AlignmentType.CENTER, spacing: { before: 0, after: 0 }, children: [
@@ -26211,11 +26476,10 @@ function normNombreSaisi(v) {
 function docxValCell(text, state, garder = false) {
   text = normNombreSaisi(text);
   const t = text === null || text === undefined || text === "" ? "—" : String(text);
-  const c = state && DOCX_ETAT_COULEURS[state];
+  const defaut = state === "bad" || state === "warning";
   return new DOCX.TableCell({
     width: { size: 1600, type: DOCX.WidthType.DXA }, margins: CELL_MARGINS, verticalAlign: DOCX.VerticalAlign.CENTER,
-    shading: c ? { type: DOCX.ShadingType.CLEAR, fill: c.fond } : undefined,
-    children: [new DOCX.Paragraph({ keepNext: garder, alignment: DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text: t, size: 17, bold: !!c, color: c ? c.texte : DOCX_DARK })] })],
+    children: [new DOCX.Paragraph({ keepNext: garder, alignment: DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text: t, size: 17, bold: defaut, color: defaut ? DOCX_RED : DOCX_DARK })] })],
   });
 }
 // Constructeur générique : lignes [Grandeur, val1, val2, val3, Moyenne] → un seul tableau,
@@ -26240,8 +26504,8 @@ function docxBuildMesuresTableMono(rows) {
   const L = avecComplement ? [4000, 2800, 2800] : [5400, 4200];
   const garderLigne = (idx) => (rows.length <= 14 ? idx < rows.length - 1 : idx < 2);
   const headCell = (text, width) => new DOCX.TableCell({
-    width: { size: width, type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_ENTETE },
-    children: [new DOCX.Paragraph({ keepNext: true, alignment: DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text, size: 17, bold: true, color: DOCX_WHITE })] })],
+    width: { size: width, type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_TETE_FOND },
+    children: [new DOCX.Paragraph({ keepNext: true, alignment: DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text, size: 17, bold: true, color: DOCX_TETE_TEXTE })] })],
   });
   const valeur = (text, state, width, garder, bleu = false) => {
     text = normNombreSaisi(text);
@@ -26261,15 +26525,25 @@ function docxBuildMesuresTableMono(rows) {
   ] }); });
   return docxTable({ width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, columnWidths: L, rows: [entete, ...corps] });
 }
+// Synthèse sans unité (« total 252 », « moy. 41 ») : unité reprise du libellé de la grandeur.
+function avecUniteSynthese(libelle, v) {
+  if (v === null || v === undefined) return v;
+  const t = String(v).trim();
+  if (!/^(total |moy\. |max )?[-+]?[\d.,]+$/.test(t)) return v;
+  const lib = String(libelle || "");
+  const m = lib.match(/\(([^)]+)\)\s*$/);
+  const u = m && !m[1].includes("/") ? m[1] : /^Tension/i.test(lib) ? "V" : /^Courant/i.test(lib) ? "A" : /^Fréquence/i.test(lib) ? "Hz" : /^(THd|Thd)/.test(lib) ? "%" : "";
+  return u ? `${t}\u00A0${u}` : v;
+}
 function docxBuildMesuresTable(rows, headers, enteteDerniere = "Synthèse", mono = false) {
-  rows = (rows || []).filter((r) => !ligneMesureVide(r));
+  rows = (rows || []).filter((r) => !ligneMesureVide(r)).map((r) => [r[0], r[1], r[2], r[3], avecUniteSynthese(r[0], r[4]), ...r.slice(5)]);
   if (!rows.length) return null;
   if (mono) return docxBuildMesuresTableMono(rows);
   const h = headers || ["L1", "L2", "L3"];
   const garderLigne = (idx) => (rows.length <= 14 ? idx < rows.length - 1 : idx < 2); // tableau court : d'un seul tenant
   const headCell = (text, width) => new DOCX.TableCell({
-    width: { size: width, type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_ENTETE },
-    children: [new DOCX.Paragraph({ keepNext: true, alignment: DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text, size: 17, bold: true, color: DOCX_WHITE })] })],
+    width: { size: width, type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_TETE_FOND },
+    children: [new DOCX.Paragraph({ keepNext: true, alignment: DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text, size: 17, bold: true, color: DOCX_TETE_TEXTE })] })],
   });
   const header = new DOCX.TableRow({ cantSplit: true, tableHeader: true, children: [headCell("Grandeur", 2800), headCell(h[0], 1600), headCell(h[1], 1600), headCell(h[2], 1600), headCell(enteteDerniere, 2000)] });
   const body = rows.map((r, idx) => { const garder = garderLigne(idx); const etats = r[5] || [null, null, null]; return new DOCX.TableRow({ cantSplit: true, children: [
@@ -26399,11 +26673,11 @@ const DOCX_COULEUR_VERS_ETAT = { [DOCX_GREEN]: "ok", [DOCX_ORANGE]: "warning", [
 function docxPhaseCell(text, header, shaded, color, garder = false) {
   const t = text === null || text === undefined || text === "" ? "—" : String(text);
   const etat = color && DOCX_COULEUR_VERS_ETAT[color];
-  const c = etat && DOCX_ETAT_COULEURS[etat];
+  const defaut = etat === "bad" || etat === "warning"; // valeur en défaut : rouge gras, sans fond ; conforme : noir
   return new DOCX.TableCell({
     width: { size: 2000, type: DOCX.WidthType.DXA }, margins: shaded ? CELL_MARGINS_ENTETE : CELL_MARGINS, verticalAlign: DOCX.VerticalAlign.CENTER,
-    shading: c ? { type: DOCX.ShadingType.CLEAR, fill: c.fond } : (shaded ? { type: DOCX.ShadingType.CLEAR, fill: DOCX_ENTETE } : undefined),
-    children: [new DOCX.Paragraph({ keepNext: garder, alignment: header || c ? DOCX.AlignmentType.CENTER : DOCX.AlignmentType.LEFT, children: [new DOCX.TextRun({ text: t, size: 17, bold: header || !!c, color: shaded ? DOCX_WHITE : (c ? c.texte : (color || DOCX_DARK)) })] })],
+    shading: shaded ? { type: DOCX.ShadingType.CLEAR, fill: DOCX_TETE_FOND } : undefined,
+    children: [new DOCX.Paragraph({ keepNext: garder, alignment: header || etat ? DOCX.AlignmentType.CENTER : DOCX.AlignmentType.LEFT, children: [new DOCX.TextRun({ text: t, size: 17, bold: header || defaut, color: shaded ? DOCX_TETE_TEXTE : (defaut ? DOCX_RED : etat === "ok" ? DOCX_DARK : (color || DOCX_DARK)) })] })],
   });
 }
 function docxPhaseTable(rows, headers, colors) {
@@ -26557,13 +26831,13 @@ function docxEquipHeader(name, bookmarkId, etat, typeEquipement = null) {
   const largeurEtat = etat ? 2100 : 0, largeurSymbole = imgSymbole ? 760 : 0, largeurNom = TABLE_WIDTH - largeurEtat - largeurSymbole;
   // Symbole dans sa propre cellule, centré verticalement avec le nom.
   const celluleSymbole = imgSymbole ? new DOCX.TableCell({
-    width: { size: largeurSymbole, type: DOCX.WidthType.DXA }, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_DARK }, verticalAlign: DOCX.VerticalAlign.CENTER,
+    width: { size: largeurSymbole, type: DOCX.WidthType.DXA }, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_NUIT }, verticalAlign: DOCX.VerticalAlign.CENTER,
     margins: { top: 70, bottom: 70, left: 200, right: 0 },
     borders: { top: a, bottom: a, right: a, left: { style: DOCX.BorderStyle.SINGLE, size: 48, color: couleur } },
     children: [new DOCX.Paragraph({ spacing: { before: 0, after: 0 }, keepNext: true, children: [imgSymbole] })],
   }) : null;
   const celluleNom = new DOCX.TableCell({
-    width: { size: largeurNom, type: DOCX.WidthType.DXA }, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_DARK }, verticalAlign: DOCX.VerticalAlign.CENTER,
+    width: { size: largeurNom, type: DOCX.WidthType.DXA }, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_NUIT }, verticalAlign: DOCX.VerticalAlign.CENTER,
     margins: { top: 110, bottom: 110, left: imgSymbole ? 120 : 220, right: 120 },
     borders: { top: a, bottom: a, right: a, left: imgSymbole ? a : { style: DOCX.BorderStyle.SINGLE, size: 48, color: couleur } },
     children: [new DOCX.Paragraph({ spacing: { before: 0, after: 0 }, keepNext: true, children: contenu })],
@@ -26576,7 +26850,7 @@ function docxEquipHeader(name, bookmarkId, etat, typeEquipement = null) {
   return docxTable({ width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, columnWidths: [...(celluleSymbole ? [largeurSymbole] : []), largeurNom, ...(etat ? [largeurEtat] : [])], borders: { ...docxToutesAucune(), insideHorizontal: a, insideVertical: a },
     rows: [new DOCX.TableRow({ cantSplit: true, children: [...(celluleSymbole ? [celluleSymbole] : []), celluleNom, ...(celluleEtat ? [celluleEtat] : [])] })] });
 }
-function docxSpacer(h) { return new DOCX.Paragraph({ spacing: { after: h || 200 }, children: [] }); }
+function docxSpacer(h) { const p = new DOCX.Paragraph({ spacing: { after: h || 200 }, children: [] }); DOCX_ESPACEURS.add(p); return p; }
 function base64ToUint8(dataUrl) {
   try {
     const base64 = dataUrl.split(",")[1];
@@ -27625,13 +27899,64 @@ function getHistoriqueTauxCharge(allSites, eq) {
 }
 // Bloc « Taux de charge » du rapport Word : valeurs par phase, barres, puis — s'il existe au moins deux visites sur les 3 dernières années — l'historique
 // (tableau par phase colorié selon la charge + courbe de la moyenne). Placé sous l'échéancier des pièces d'usure (ou sous le synoptique / l'identification).
+// Détail du calcul du taux de charge, écrit sous les cadrans (mêmes branches que calcTauxCharge).
+function detailCalculTauxCharge(eq) {
+  const fr = (v, d = 1) => String(Math.round(v * 10 ** d) / 10 ** d).replace(".", ",");
+  const sec = (eq.controles && eq.controles.mesures_utilisation) || {};
+  const ic = (sec.courant_utilisation && sec.courant_utilisation.fields) || {};
+  const courants = ["l1", "l2", "l3"].map((k) => numOf(ic[k]));
+  const listeI = courants.map((v, i) => (v === null ? null : `L${i + 1} ${fr(v)} A`)).filter(Boolean).join(" · ");
+  const calibre = numOf(eq.identification?.calibreDisjoncteur);
+  if (calibre) return `Calcul : I mesuré ÷ calibre de l'appareil (${fr(calibre, 0)} A)${listeI ? ` — I mesuré : ${listeI}` : ""}.`;
+  const sn = numOf(eq.identification?.puissanceKVA);
+  if (!sn) return "";
+  const mono = eq.controles?.regimes_reseaux?.utilisation === "Monophasé";
+  const u = moyenneDepuisChamps(sec.tension_utilisation?.fields) ?? numOf(sec.tension_simple_utilisation?.fields?.l1);
+  if (u !== null && u > 0 && courants.some((v) => v !== null)) {
+    const iN = mono ? (sn * 1000) / u : (sn * 1000) / (u * Math.sqrt(3));
+    return `Calcul : I mesuré ÷ I nominal, avec I nominal = ${mono ? `Sn ÷ U = ${fr(sn, 0)} kVA ÷ ${fr(u, 0)} V` : `Sn ÷ (U × √3) = ${fr(sn, 0)} kVA ÷ (${fr(u, 0)} V × √3)`} = ${fr(iN)} A — I mesuré : ${listeI}.`;
+  }
+  return `Calcul : S mesurée ÷ puissance nominale (${fr(sn, 0)} kVA).`;
+}
+// Redresseur : un seul taux de charge, sur le courant de sortie (ou, à défaut, la puissance de sortie U × I).
+function calcTauxChargeRedresseur(eq) {
+  const fr = (v, d = 1) => String(Math.round(v * 10 ** d) / 10 ** d).replace(".", ",");
+  const mc = (eq.controles && eq.controles.mesures_continu) || {};
+  const i = numOf(mc.courant_charge?.fields?.a), u = numOf(mc.tension_continue?.fields?.v);
+  const iN = numOf(eq.identification?.courantNominalSortie), pN = numOf(eq.identification?.puissanceKW);
+  if (i !== null && iN) { const t = Math.round((i / iN) * 1000) / 10; return { taux: t, libelle: "Courant de sortie", texte: `Calcul : courant de sortie ÷ courant nominal de sortie = ${fr(i)} A ÷ ${fr(iN)} A = ${fr(t)} %.` }; }
+  if (i !== null && u !== null && pN) { const pm = (u * i) / 1000, t = Math.round((pm / pN) * 1000) / 10; return { taux: t, libelle: "Puissance de sortie", texte: `Calcul : puissance de sortie ÷ puissance nominale = (${fr(u)} V × ${fr(i)} A) ÷ ${fr(pN)} kW = ${fr(pm, 2)} kW ÷ ${fr(pN)} kW = ${fr(t)} %.` }; }
+  return null;
+}
 function docxBlocTauxCharge(eq, allSites) {
+  if (DOCX_FICHE_EN_COURS && eq.type === "Redresseur chargeur") {
+    const r = calcTauxChargeRedresseur(eq);
+    if (!r) return [];
+    const g = genererGraphiqueTauxCharge([r.taux], ["Sortie"]);
+    const d = g ? dimensionsPng(g) : null;
+    const larg = d && d.w ? Math.min(200, Math.round((d.w / SCHEMA_ECHELLE) * 0.7)) : 160;
+    const im = g ? docxImage(g, larg, d && d.w ? Math.round((larg * d.h) / d.w) : 120) : null;
+    return [docxHeading("Taux de charge"), ...(im ? [new DOCX.Paragraph({ keepNext: true, spacing: { after: 20 }, children: [im] })] : []),
+      new DOCX.Paragraph({ spacing: { after: 120 }, children: [new DOCX.TextRun({ text: `${r.libelle} : ${String(r.taux).replace(".", ",")} %   `, bold: true, size: 16, color: DOCX_DARK }), new DOCX.TextRun({ text: r.texte, size: 15, color: "5A6573" })] })];
+  }
   if (!TYPES_AVEC_MESURES_UTILISATION.includes(eq.type)) return [];
   const tc = calcTauxCharge(eq);
   const histo = allSites ? getHistoriqueTauxCharge(allSites, eq) : [];
   if (!tc && histo.length < 2) return [];
   const elements = [docxHeading("Taux de charge", 520, 160)];
-  if (tc) {
+  if (tc && DOCX_FICHE_EN_COURS) {
+    // Rapport client : cadrans d'abord, puis le taux par phase et son calcul écrits dessous.
+    const graphTC = genererGraphiqueTauxCharge([tc.t1, tc.t2, tc.t3], ["L1", "L2", "L3"]);
+    const dimTC = graphTC ? dimensionsPng(graphTC) : null;
+    const largTC = dimTC && dimTC.w ? Math.min(360, Math.round(dimTC.w / SCHEMA_ECHELLE * 0.7)) : 340;
+    const imgTC = graphTC ? docxImage(graphTC, largTC, dimTC && dimTC.w ? Math.round((largTC * dimTC.h) / dimTC.w) : 120) : null;
+    if (imgTC) elements.push(new DOCX.Paragraph({ keepNext: true, spacing: { after: 20 }, children: [imgTC] }));
+    const calc = detailCalculTauxCharge(eq);
+    elements.push(new DOCX.Paragraph({ spacing: { after: 100 }, children: [
+      new DOCX.TextRun({ text: `L1 : ${tc.t1 ?? "—"} % · L2 : ${tc.t2 ?? "—"} % · L3 : ${tc.t3 ?? "—"} %   `.replace(/\./g, ",").replace(/ · /g, " · "), bold: true, size: 16, color: DOCX_DARK }),
+      ...(calc ? [new DOCX.TextRun({ text: calc, size: 15, color: "5A6573" })] : []),
+    ] }));
+  } else if (tc) {
     const base = libelleBaseTauxCharge(eq);
     elements.push(new DOCX.Paragraph({ keepNext: true, spacing: { before: 0, after: 40 }, children: [
       new DOCX.TextRun({ text: `Taux de charge calculé — L1 : ${tc.t1 ?? "—"}% · L2 : ${tc.t2 ?? "—"}% · L3 : ${tc.t3 ?? "—"}%`, bold: true, size: 17, color: DOCX_DARK }),
@@ -27645,11 +27970,11 @@ function docxBlocTauxCharge(eq, allSites) {
   }
   if (histo.length >= 2) {
     const fmtDate = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ""); return m ? `${m[3]}/${m[2]}/${m[1]}` : (d || "—"); };
-    const couleur = (v) => (v === null || v === undefined ? { fond: "FFFFFF", texte: "8B96A3" } : v > 100 ? { fond: "FDECEA", texte: "C0392B" } : v > 80 ? { fond: "FDF3E3", texte: "B5730A" } : { fond: "EAF6EF", texte: "0F8A5F" });
+    const couleur = (v) => (DOCX_FICHE_EN_COURS ? { fond: "FFFFFF", texte: v === null || v === undefined ? "8B96A3" : v > 100 ? DOCX_RED : v > 80 ? DOCX_ORANGE : DOCX_DARK } : v === null || v === undefined ? { fond: "FFFFFF", texte: "8B96A3" } : v > 100 ? { fond: "FDECEA", texte: "C0392B" } : v > 80 ? { fond: "FDF3E3", texte: "B5730A" } : { fond: "EAF6EF", texte: "0F8A5F" });
     const largeurs = [2600, 1750, 1750, 1750, 1750];
     const enTete = new DOCX.TableRow({ tableHeader: true, cantSplit: true, children: ["Visite", "L1", "L2", "L3", "Moyenne"].map((h, i) => new DOCX.TableCell({
-      width: { size: largeurs[i], type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_ENTETE },
-      children: [new DOCX.Paragraph({ keepNext: true, alignment: i === 0 ? DOCX.AlignmentType.LEFT : DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text: h, bold: true, size: 17, color: DOCX_WHITE })] })],
+      width: { size: largeurs[i], type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_TETE_FOND },
+      children: [new DOCX.Paragraph({ keepNext: true, alignment: i === 0 ? DOCX.AlignmentType.LEFT : DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text: h, bold: true, size: 17, color: DOCX_TETE_TEXTE })] })],
     })) });
     const corps = histo.map((p) => new DOCX.TableRow({ cantSplit: true, children: [
       new DOCX.TableCell({ width: { size: largeurs[0], type: DOCX.WidthType.DXA }, margins: CELL_MARGINS, children: [new DOCX.Paragraph({ children: [new DOCX.TextRun({ text: fmtDate(p.date), size: 18, bold: p.courante, color: DOCX_DARK }), ...(p.courante ? [new DOCX.TextRun({ text: "  (cette visite)", size: 14, color: "66717E", italics: true })] : [])] })] }),
@@ -27663,7 +27988,7 @@ function docxBlocTauxCharge(eq, allSites) {
     const graphHisto = genererGraphiqueHistoriqueTauxCharge(histo);
     const dimH = graphHisto ? dimensionsPng(graphHisto) : null;
     const imgHisto = graphHisto ? docxImage(graphHisto, 400, dimH && dimH.w ? Math.round((400 * dimH.h) / dimH.w) : 177) : null;
-    if (imgHisto) elements.push(new DOCX.Paragraph({ spacing: { before: 100, after: 40 }, children: [imgHisto] }));
+    if (imgHisto && !DOCX_FICHE_EN_COURS) elements.push(new DOCX.Paragraph({ spacing: { before: 100, after: 40 }, children: [imgHisto] }));
   }
   elements.push(docxSpacer());
   return elements;
@@ -27929,8 +28254,8 @@ function docxTableauModules(eq) {
   if (!info) return null;
   const L = [1500, 1700, 1900, 2000, 2500];
   const marges = { top: 60, bottom: 60, left: 90, right: 80 };
-  const entete = (t, i) => new DOCX.TableCell({ width: { size: L[i], type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_ENTETE },
-    children: [new DOCX.Paragraph({ keepNext: true, alignment: i === 0 ? DOCX.AlignmentType.LEFT : DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text: t, bold: true, size: 15, color: DOCX_WHITE })] })] });
+  const entete = (t, i) => new DOCX.TableCell({ width: { size: L[i], type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_TETE_FOND },
+    children: [new DOCX.Paragraph({ keepNext: true, alignment: i === 0 ? DOCX.AlignmentType.LEFT : DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text: t, bold: true, size: 15, color: DOCX_TETE_TEXTE })] })] });
   const cel = (i, enfants, fond) => new DOCX.TableCell({ width: { size: L[i], type: DOCX.WidthType.DXA }, margins: marges, verticalAlign: DOCX.VerticalAlign.CENTER, shading: fond, children: enfants });
   const txt = (t, opts = {}) => new DOCX.Paragraph({ alignment: opts.gauche ? DOCX.AlignmentType.LEFT : DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text: t || "—", size: 16, bold: !!opts.gras, color: t ? (opts.couleur || DOCX_DARK) : "9AA5B1" })] });
   const lignes = info.modules.map((m, i) => {
@@ -28870,13 +29195,107 @@ function docxFicheIdentite(titre, bookmarkId, etat, typeEquipement, lignes, phot
   return docxTable({ width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, columnWidths: W, borders: { ...docxToutesAucune(), insideHorizontal: a, insideVertical: a },
     rows: [new DOCX.TableRow({ cantSplit: true, children: cellules })] });
 }
+// Refonte du rapport client — en-tête de fiche : bandeau bleu nuit « TYPE  Repère  Local » + pastille d'état (point de couleur,
+// libellé blanc), puis l'identification réduite à l'essentiel (numéros de série compris) sur 4 colonnes, puis les photos réellement prises (3 au plus).
+const LIBELLES_IDENTIFICATION_MASQUES = /\(vide|\(schéma\)|verrouillage|présence d'un|sortie de la cellule|\(repère, pour|saisie manuelle|\(facultatif/i;
+function docxBandeauFiche(eq, locaux) {
+  const a = docxAucuneBordure();
+  const fond = { type: DOCX.ShadingType.CLEAR, fill: DOCX_NUIT };
+  const repere = nomEquipementSite(eq, { locaux }) || "";
+  const local = nomLocalEquipement(eq, locaux) || "";
+  const numericId = nextBookmarkNumericId();
+  const bookmarkId = docxBookmarkId(eq);
+  const c = DOCX_ETAT_COULEURS[cleEtatDocx(eq.etatFinal)];
+  const runType = new DOCX.TextRun({ text: String(eq.type || "Équipement").toUpperCase() + "   ", bold: true, size: 16, color: "C0C6CE", characterSpacing: 10 });
+  const gauche = new DOCX.Paragraph({ keepNext: true, spacing: { before: 0, after: 0 }, children: [
+    ...(bookmarkId ? [new DOCX.BookmarkStart(bookmarkId, numericId), runType, new DOCX.BookmarkEnd(numericId)] : [runType]),
+    new DOCX.TextRun({ text: repere, bold: true, size: 26, color: DOCX_WHITE }),
+    ...(local && local !== repere ? [new DOCX.TextRun({ text: "     " + local, size: 17, color: "C0C6CE" })] : []),
+  ] });
+  const droite = new DOCX.Paragraph({ keepNext: true, alignment: DOCX.AlignmentType.RIGHT, spacing: { before: 0, after: 0 }, children: eq.etatFinal ? [
+    new DOCX.TextRun({ text: "● ", bold: true, size: 20, color: c ? c.bord : "8B96A3" }),
+    new DOCX.TextRun({ text: String(eq.etatFinal).toUpperCase(), bold: true, size: 17, color: DOCX_WHITE, characterSpacing: 10 }),
+  ] : [] });
+  const W = [7150, TABLE_WIDTH - 7150];
+  const cell = (w, p, centre) => new DOCX.TableCell({ width: { size: w, type: DOCX.WidthType.DXA }, shading: fond, margins: { top: 130, bottom: 130, left: 180, right: 180 },
+    verticalAlign: DOCX.VerticalAlign.CENTER, borders: { top: a, bottom: a, left: a, right: a }, children: [p] });
+  return docxTable({ width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, columnWidths: W, borders: { ...docxToutesAucune(), insideHorizontal: a, insideVertical: a },
+    rows: [new DOCX.TableRow({ cantSplit: true, children: [cell(W[0], gauche), cell(W[1], droite)] })] });
+}
+function docxIdentificationFiche(lignes) {
+  const L = (lignes || []).filter((l) => String(l[1] ?? "").trim() && !LIBELLES_IDENTIFICATION_MASQUES.test(String(l[0])));
+  if (!L.length) return [];
+  const filet = { style: DOCX.BorderStyle.SINGLE, size: 4, color: "E2E6EB" };
+  const W = [1900, 2900, 1900, 2900];
+  const n = Math.ceil(L.length / 2);
+  const cell = (i, texte, libelle) => new DOCX.TableCell({ width: { size: W[i], type: DOCX.WidthType.DXA }, margins: { top: 45, bottom: 45, left: 100, right: 80 }, verticalAlign: DOCX.VerticalAlign.CENTER,
+    borders: { top: filet, bottom: filet, left: filet, right: filet },
+    children: [new DOCX.Paragraph({ keepNext: true, spacing: { before: 0, after: 0 }, children: [new DOCX.TextRun({ text: texte, size: libelle ? 15 : 16, bold: !libelle, color: libelle ? "5A6573" : DOCX_DARK })] })] });
+  const rows = [];
+  for (let r = 0; r < n; r++) {
+    const g = L[r], d = L[r + n];
+    rows.push(new DOCX.TableRow({ cantSplit: true, children: [cell(0, String(g[0]), true), cell(1, String(g[1]), false), cell(2, d ? String(d[0]) : "", true), cell(3, d ? String(d[1]) : "", false)] }));
+  }
+  return [docxHeading("Identification", 160, 60), docxTable({ width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, columnWidths: W, rows })];
+}
+function docxPhotosFiche(eq) {
+  const toutes = [eq.photoEquipement, ...(eq.photos || [])].filter((p) => p && p.dataUrl).filter((p, i, t) => t.findIndex((q) => q.dataUrl === p.dataUrl) === i);
+  if (!toutes.length) return [];
+  const grille = docxGrillePhotos(toutes.slice(0, 3), { colonnes: 3, largeur: 150, hauteur: 113, serre: true, centre: true });
+  if (!grille) return [];
+  return [docxHeading("Photos", 160, 60), grille,
+    ...(toutes.length > 3 ? [new DOCX.Paragraph({ spacing: { before: 20, after: 0 }, children: [new DOCX.TextRun({ text: `+ ${toutes.length - 3} photo${toutes.length - 3 > 1 ? "s" : ""} dans l'annexe photos`, size: 14, italics: true, color: "5A6573" })] })] : [])];
+}
+// Synthèse de la fiche, sur des lignes : ÉTAT / CONSTATS / PRÉCONISATIONS / POINTS DE VIGILANCE (alertes détectées par l'application, ligne orange).
+function docxSyntheseFiche(texte, etat) {
+  const lignes = String(texte || "").split("\n").map((l) => l.trim()).filter(Boolean);
+  const p = remarquesStructurees(texte) ? parserSectionsRemarques(lignes) : { constats: lignes.map((l) => l.replace(/^[•\-–*]\s*/, "")), preconisations: [], autres: [] };
+  const estVigilance = (t) => /^(⚠\s*)?point de vigilance\b/i.test(String(t).trim());
+  const vigilance = [];
+  const ajoute = (t) => { const x = String(t).replace(/^⚠\s*/, "").replace(/^point de vigilance\s*[:—-]?\s*/i, "").trim(); if (x && !vigilance.includes(x)) vigilance.push(x.charAt(0).toUpperCase() + x.slice(1)); };
+  const constats = [...p.autres, ...p.constats].filter((t) => { if (estVigilance(t)) { ajoute(t); return false; } return true; });
+  ((DOCX_FICHE_EN_COURS && DOCX_FICHE_EN_COURS.vigilance) || []).forEach(ajoute);
+  const norm = (t) => String(t).toLowerCase().replace(/[^a-z0-9à-ÿ]+/g, " ").trim();
+  for (let k = vigilance.length - 1; k >= 0; k--) { const n = norm(vigilance[k]).slice(0, 45); if (n && constats.some((c) => norm(c).includes(n))) vigilance.splice(k, 1); } // déjà dans les constats
+  const filet = { style: DOCX.BorderStyle.SINGLE, size: 4, color: "E2E6EB" };
+  const W = [2150, TABLE_WIDTH - 2150];
+  const c = DOCX_ETAT_COULEURS[cleEtatDocx(etat)];
+  const para = (runs, garder) => new DOCX.Paragraph({ keepNext: garder, spacing: { before: 0, after: 40, line: 264 }, indent: { left: 260, hanging: 260 }, children: runs });
+  const puce = (symbole, t, garder) => para([new DOCX.TextRun({ text: symbole + "  ", bold: true, size: 17, color: "5A6573" }), new DOCX.TextRun({ text: finPhrase(t), size: 17, color: DOCX_DARK })], garder);
+  const preco = (t, garder) => {
+    const m = String(t).match(/^(.*?)\s*—\s*Prioritaire\.?$/i);
+    if (!m) return puce("→", t, garder);
+    return para([new DOCX.TextRun({ text: "→  ", bold: true, size: 17, color: "5A6573" }), new DOCX.TextRun({ text: finPhrase(m[1]) + " ", size: 17, color: DOCX_DARK }),
+      new DOCX.TextRun({ text: "PRIORITAIRE", bold: true, size: 14, color: DOCX_RED, characterSpacing: 10 })], garder);
+  };
+  const vide = (t, garder) => new DOCX.Paragraph({ keepNext: garder, spacing: { before: 0, after: 40 }, children: [new DOCX.TextRun({ text: t, size: 17, italics: true, color: "66717E" })] });
+  const lignesTab = [
+    { lib: "ÉTAT", contenu: (g) => [new DOCX.Paragraph({ keepNext: g, spacing: { before: 0, after: 0 }, children: [
+      new DOCX.TextRun({ text: "  ● ", bold: true, size: 16, color: c ? c.bord : "8B96A3", shading: { type: DOCX.ShadingType.CLEAR, fill: c ? c.fond : "EEF1F4", color: "auto" } }),
+      new DOCX.TextRun({ text: String(etat || "—").toUpperCase() + "  ", bold: true, size: 16, color: c ? c.texte : "5A6573", characterSpacing: 10, shading: { type: DOCX.ShadingType.CLEAR, fill: c ? c.fond : "EEF1F4", color: "auto" } })] })] },
+    { lib: "CONSTATS", contenu: (g) => (constats.length ? constats.map((t) => puce("•", t, g)) : [vide("Aucune anomalie relevée.", g)]) },
+    { lib: "PRÉCONISATIONS", contenu: (g) => (p.preconisations.length ? p.preconisations.map((t) => preco(t, g)) : [vide("Aucune action nécessaire.", g)]) },
+    ...(vigilance.length ? [{ lib: "POINTS DE VIGILANCE", orange: true, contenu: (g) => vigilance.map((t) => para([new DOCX.TextRun({ text: "⚠︎  ", bold: true, size: 17, color: DOCX_ORANGE }), new DOCX.TextRun({ text: finPhrase(t), size: 17, color: DOCX_DARK })], g)) }] : []),
+  ];
+  const rows = lignesTab.map((l, i) => {
+    const garder = i < lignesTab.length - 1;
+    const fond = l.orange ? { type: DOCX.ShadingType.CLEAR, fill: "FDF3E3" } : undefined;
+    const cell = (w, enfants) => new DOCX.TableCell({ width: { size: w, type: DOCX.WidthType.DXA }, shading: fond, margins: { top: 70, bottom: 50, left: 110, right: 110 },
+      verticalAlign: DOCX.VerticalAlign.TOP, borders: { top: filet, bottom: filet, left: filet, right: filet }, children: enfants });
+    return new DOCX.TableRow({ cantSplit: true, children: [
+      cell(W[0], [new DOCX.Paragraph({ keepNext: garder, spacing: { before: 0, after: 0 }, children: [new DOCX.TextRun({ text: l.lib, bold: true, size: 14, color: l.orange ? DOCX_ORANGE : "5A6573" })] })]),
+      cell(W[1], l.contenu(garder)),
+    ] });
+  });
+  return [docxHeading("Synthèse et préconisations", 240, 60), docxTable({ width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, columnWidths: W, rows }), docxSpacer(60)];
+}
 // Fiche « Sécurité » compacte (une page, photos comprises) : contrôles du local regroupés, matériel en tableau d'une ligne
 // par matériel, photos sur une rangée de 4 (4 au plus — toutes restent dans l'annexe photos).
 const TYPES_RAPPORT_COMPACT = ["Interrupteur HTA", "Comptage HTA", "Interrupteur BT", "Contacteur HTA"];
 function docxEquipementSecurite(eq, schema, locaux, allSites, rapportDate) {
   const a = docxAucuneBordure(), filet = { style: DOCX.BorderStyle.SINGLE, size: 4, color: "E2E6EB" };
   const libelleLocal = nomLocalEquipement(eq, locaux);
-  const elements = [docxFicheIdentite(eq.type + (nomEquipementSite(eq, { locaux }) ? " — " + nomEquipementSite(eq, { locaux }) : ""), docxBookmarkId(eq), eq.etatFinal, eq.type, libelleLocal ? [["Local", libelleLocal]] : [], eq.photoEquipement), docxSpacer(60)];
+  const elements = [docxBandeauFiche(eq, locaux), ...docxPhotosFiche(eq), docxSpacer(40)];
   const sec = (k) => schema.sections.find((x) => x.key === k);
   const valeur = (k, item) => ((eq.controles || {})[k] || {})[item.key] || { action: "", etat: "", fields: {} };
   // 1. Contrôles du local (environnement + enveloppe) : un seul tableau compact, deux contrôles par ligne.
@@ -28902,7 +29321,7 @@ function docxEquipementSecurite(eq, schema, locaux, allSites, rapportDate) {
     const cell = (i, enfants, o = {}) => new DOCX.TableCell({ width: { size: W[i], type: DOCX.WidthType.DXA }, margins: { top: 45, bottom: 45, left: 110, right: 80 }, verticalAlign: DOCX.VerticalAlign.CENTER,
       shading: o.fond ? { type: DOCX.ShadingType.CLEAR, fill: o.fond } : undefined, borders: { top: a, right: a, bottom: filet, left: o.barre ? { style: DOCX.BorderStyle.SINGLE, size: 36, color: o.barre } : a }, children: enfants });
     const entete = new DOCX.TableRow({ tableHeader: true, cantSplit: true, children: ["Matériel", "Présent", "Vérification", "État"].map((t, i) => new DOCX.TableCell({ width: { size: W[i], type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE,
-      shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_ENTETE }, borders: { top: a, bottom: a, left: a, right: a }, children: [para([new DOCX.TextRun({ text: t.toUpperCase(), bold: true, size: 14, color: DOCX_WHITE, characterSpacing: 20 })], i > 0)] })) });
+      shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_TETE_FOND }, borders: { top: a, bottom: a, left: a, right: a }, children: [para([new DOCX.TextRun({ text: t.toUpperCase(), bold: true, size: 14, color: DOCX_TETE_TEXTE, characterSpacing: 20 })], i > 0)] })) });
     const rows = lignes.map((l, k) => {
       const an = teinteAnomalieDocx(l.etat);
       const fond = an ? an.fond : k % 2 ? DOCX_ZEBRE : undefined;
@@ -28926,16 +29345,7 @@ function docxEquipementSecurite(eq, schema, locaux, allSites, rapportDate) {
   }
   // 3. Synthèse de l'état + remarques, puis photos (une rangée de 4 au plus).
   elements.push(docxSpacer(20));
-  elements.push(...docxRemarquesEquipement(texteRemarquesRapport(eq, { allEquipements: equipementsDuSiteDe(eq, allSites), locaux, rapportDate }), eq.etatFinal, docxEncartEtat("Synthèse de l'état — à l'issue de la maintenance", eq.etatFinal)));
-  const photos = (eq.photos || []).filter((p) => p && p.dataUrl);
-  if (photos.length) {
-    const grille = docxGrillePhotos(photos.slice(0, 4), { colonnes: photos.length === 4 ? 2 : 3, largeur: 190, hauteur: 143, serre: true, centre: true });
-    if (grille) {
-      elements.push(new DOCX.Paragraph({ keepNext: true, spacing: { before: 60, after: 60 }, children: [new DOCX.TextRun({ text: "Photos", bold: true, size: 18, color: DOCX_BLUE }),
-        ...(photos.length > 4 ? [new DOCX.TextRun({ text: `   (+ ${photos.length - 4} photo${photos.length - 4 > 1 ? "s" : ""} dans l'annexe photos)`, size: 15, italics: true, color: "5A6573" })] : [])] }));
-      elements.push(grille);
-    }
-  }
+  elements.push(...docxSyntheseFiche(texteRemarquesRapport(eq, { allEquipements: equipementsDuSiteDe(eq, allSites), locaux, rapportDate }), eq.etatFinal));
   return elements;
 }
 // Rapport Word : contrôles d'une section regroupés en blocs (petit titre, tableau, puis images du groupe juste en dessous).
@@ -28965,6 +29375,20 @@ function repartirGroupes(groupes, lignes) {
   return out.filter((g) => g.lignes.length);
 }
 function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
+  const precedent = DOCX_FICHE_EN_COURS;
+  DOCX_FICHE_EN_COURS = { vigilance: [], simples: [], section: "" };
+  try {
+    const out = [];
+    let sauter = false;
+    docxEquipementElementsFiche(eq, locaux, allSites, rapportDate).forEach((e) => {
+      if (e === null || e === undefined) { sauter = true; return; }
+      if (sauter && DOCX_ESPACEURS.has(e)) { sauter = false; return; }
+      sauter = false; out.push(e);
+    });
+    return out;
+  } finally { DOCX_FICHE_EN_COURS = precedent; }
+}
+function docxEquipementElementsFiche(eq, locaux, allSites, rapportDate = "") {
   // Filet de sécurité : quelle que soit l'origine des données (ancien format, migration, edge case),
   // on s'assure que la structure de contrôles est complète avant de générer le rapport — évite un
   // plantage si une section conditionnelle (ex. relais activé) n'a pas été réparée en amont.
@@ -28980,28 +29404,26 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
   let lignesId = [];
   if (schema.identification.length) {
     const identificationAffichee = identificationBilanPuissanceAffichee(eq, allSites);
-    const champsId = schema.identification.filter((f) => !champIdentificationMasque(eq, f.key));
+    const champsId = schema.identification.filter((f) => !champIdentificationMasque(eq, f.key) && f.key !== "repere"
+      && !(TYPES_AVEC_GRADINS.includes(eq.type) && ["technologieCompensation", "tensionCondensateurs", "selfsBatterie", "protectionGradins"].includes(f.key))); // compensation : repris dans « Organes internes » // repère et local : dans le bandeau
     lignesId = champsId.map((f) => [f.label, formatIdentificationValue(identificationAffichee[f.key])]);
-    if (libelleLocal) {
-      const idxRepere = champsId.findIndex((f) => f.key === "repere");
-      lignesId.splice(idxRepere >= 0 ? idxRepere + 1 : 0, 0, ["Local", libelleLocal]);
-    }
-  } else if (libelleLocal) lignesId = [["Local", libelleLocal]];
-  const elements = [docxFicheIdentite(eq.type + (nomEquipementSite(eq, { locaux }) ? " — " + nomEquipementSite(eq, { locaux }) : ""), docxBookmarkId(eq), eq.etatFinal, eq.type, lignesId, eq.photoEquipement), docxSpacer(TYPES_RAPPORT_COMPACT.includes(eq.type) ? 60 : 160)];
-  if (["By-pass externe", "Onduleur simplifié", "Disjoncteur BT", "Interrupteur BT"].includes(eq.type)) {
+  }
+  const elements = [docxBandeauFiche(eq, locaux), ...docxIdentificationFiche(lignesId), ...docxPhotosFiche(eq), ...docxOrganesCompensation(eq), docxSpacer(60)];
+  // Rapport client : schémas des appareils BT et des cellules HTA, serrures, couplage et note de refroidissement → annexe technique.
+  if (["By-pass externe", "Onduleur simplifié"].includes(eq.type)) {
     const siteBP = (allSites || []).find((x) => (x.equipements || []).some((e) => e.id === eq.id));
     const sc = eq.type === "By-pass externe" ? genererSchemaBypassExterne(eq, siteBP ? siteBP.equipements : []) : eq.type === "Onduleur simplifié" ? genererSchemaOnduleurSimplifie(eq) : genererSchemaAppareilBT(eq);
     const dims = sc ? dimensionsPng(sc) : null;
     const larg = eq.type === "By-pass externe" ? 400 : eq.type === "Onduleur simplifié" ? 320 : 360, im = sc ? docxImage(sc, larg, dims && dims.w ? Math.round((larg * dims.h) / dims.w) : 260) : null;
     if (im) elements.push(new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { before: 0, after: 100 }, children: [im] }));
   }
-  if (TYPES_CELLULES_HTA.includes(eq.type)) {
+  if (false && TYPES_CELLULES_HTA.includes(eq.type)) {
     const sc = genererSchemaCelluleHTA(eq);
     const dims = sc ? dimensionsPng(sc) : null;
     const larg = 250, im = sc ? docxImage(sc, larg, dims && dims.w ? Math.round((larg * dims.h) / dims.w) : 300) : null;
     if (im) elements.push(new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { before: 0, after: 80 }, children: [im] }));
   }
-  if (TYPES_SERRURES.includes(eq.type) && (eq.serrures || []).some((sr) => cleSerrure(sr.cle))) {
+  if (false && TYPES_SERRURES.includes(eq.type) && (eq.serrures || []).some((sr) => cleSerrure(sr.cle))) {
     const rowsS = (eq.serrures || []).filter((sr) => cleSerrure(sr.cle)).map((sr) => [`Clé ${String(sr.cle).trim()} — ${sr.organe || "organe non précisé"}`, [`clé ${String(sr.etat || "—").toLowerCase()} en exploitation`, sr.marque && `serrure ${sr.marque}`, sr.numero && `n° ${sr.numero}`, cleSerrure(sr.lieeA) && `liée à la clé ${String(sr.lieeA).trim()} (${String(sr.liaison || "Anneau soudé").toLowerCase()})`, String(sr.horsApp || "").trim() && `serrure associée : ${String(sr.horsApp).trim()}${sr.horsAppOrgane ? `, ${sr.horsAppOrgane.toLowerCase()}` : ""} (clé ${String(sr.horsAppEtat || etatHorsAppDefaut(sr)).toLowerCase()})`, sr.controle && `contrôle : ${String(sr.controle).toLowerCase()}`, sr.observation].filter(Boolean).join(" · ")]);
     const tS = docxFieldTable(rowsS);
     if (tS) elements.push(new DOCX.Paragraph({ keepNext: true, spacing: { before: 120, after: 60 }, children: [new DOCX.TextRun({ text: "Interverrouillage — serrures et clés", bold: true, size: 18, color: DOCX_BLUE })] }), tS);
@@ -29012,7 +29434,7 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
     const im = syn ? docxImage(syn, 520, dims && dims.w ? Math.round((520 * dims.h) / dims.w) : 380) : null;
     if (im) elements.push(new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { before: 0, after: 120 }, children: [im] }));
   }
-  if (eq.type === "Transformateur") {
+  if (false && eq.type === "Transformateur") {
     const sc = genererSchemaCouplageTransfo(eq);
     const dimSc = sc ? dimensionsPng(sc) : null;
     const im = sc ? docxImage(sc, 520, dimSc && dimSc.w ? Math.round((520 * dimSc.h) / dimSc.w) : 260) : null;
@@ -29047,7 +29469,7 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
     const tablePrevision = docxPrevisionRemplacementTable(lignesEcheancesRemplacement(eq).map((l) => ({ ...l, type: l.client || l.famille || l.type })));
     elements.push(docxHeading("Prévision de remplacement des pièces", 520, 160));
     if (tablePrevision) {
-      elements.push(new DOCX.Paragraph({ keepNext: true, spacing: { before: 0, after: 100 }, children: [new DOCX.TextRun({ text: `Vert (✓) : pièce en bon état prévu, avant son échéance.  Orange (●) : année d'échéance — remplacement à faire cette année-là.  Rouge (!) : échéance dépassée (années suivantes, si la pièce n'est pas remplacée).  ${prevision.annees[0]} = année en cours.`, size: 15, color: "66717E", italics: true })] }));
+      elements.push(new DOCX.Paragraph({ keepNext: true, spacing: { before: 0, after: 100 }, children: [new DOCX.TextRun({ text: `Vert (✓) : pièce en bon état prévu, avant son échéance.  Orange (●) : année d'échéance — remplacement à faire cette année-là.  Rouge (⚠) : échéance dépassée (années suivantes, si la pièce n'est pas remplacée).  ${prevision.annees[0]} = année en cours.`, size: 15, color: "66717E", italics: true })] }));
       elements.push(tablePrevision);
       if (prevision.dansHorizon === 0) elements.push(new DOCX.Paragraph({ spacing: { after: 60 }, children: [new DOCX.TextRun({ text: `Aucun remplacement à prévoir d'ici fin ${prevision.annees[3]}.`, size: 18, bold: true, color: DOCX_GREEN })] }));
     } else {
@@ -29067,7 +29489,9 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
   let courbeIntegree = false; // la courbe de déclenchement a-t-elle été placée dans sa propre section ?
   let essaisBTIntegres = false; // essais du disjoncteur BT imprimés avec les réglages (bloc par fonction)
   let courbeDechargeIntegree = false; // idem pour la courbe de décharge batterie
-  schema.sections.forEach((sec) => {
+  if (DOCX_FICHE_EN_COURS) elements.push(MARQUEUR_REGROUPE); // rapport client : « Contrôles réalisés » en tête des contrôles
+  schema.sections.forEach((sec) => { try {
+    if (DOCX_FICHE_EN_COURS) DOCX_FICHE_EN_COURS.section = sec.title;
     if (isRelais && sec.key === "parametrage_relais") {
       elements.push(docxHeading(sec.title));
       if (estRelaisTropic(eq.identification)) {
@@ -29140,10 +29564,12 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
         // Seuil masqué par un seuil plus rapide du même groupement : signalé sous la courbe.
         if (b.cle) seuilsMasquesRelais(eq).filter((m) => groupeCourbeSeuil(m.b.s) === b.cle).forEach((m) => {
           const nom = (e) => e.s.label.split(" — ")[0];
-          elements.push(new DOCX.Paragraph({ spacing: { after: 80 }, children: [new DOCX.TextRun({ text: `⚠ ${nom(m.b)} ne peut pas déclencher en service : ${nom(m.a)} agit avant lui sur toute sa plage. Paramétrage à vérifier (seuils inversés ?).`, size: 17, bold: true, color: "B5730A" })] }));
+          if (!ajouterVigilanceFiche(`⚠ ${nom(m.b)} ne peut pas déclencher en service : ${nom(m.a)} agit avant lui sur toute sa plage. Paramétrage à vérifier (seuils inversés ?).`)) elements.push(new DOCX.Paragraph({ spacing: { after: 80 }, children: [new DOCX.TextRun({ text: `⚠ ${nom(m.b)} ne peut pas déclencher en service : ${nom(m.a)} agit avant lui sur toute sa plage. Paramétrage à vérifier (seuils inversés ?).`, size: 17, bold: true, color: "B5730A" })] }));
         });
         // Diagrammes de Fresnel des seuils directionnels essayés (zone, essai, contre-essai, bornes mesurées).
         fresnels.forEach((s) => {
+          // Rapport client : diagramme de Fresnel en annexe technique ; un essai non conforme devient un point de vigilance.
+          if (DOCX_FICHE_EN_COURS) { const ev = evalFresnel(eq, s); if (ev && ev.phrase && ev.nonConforme) ajouterVigilanceFiche("⚠ " + ev.phrase); return; }
           const im = imageCourbe(genererFresnelSeuil(eq, s), 430, 330); const ev = evalFresnel(eq, s);
           if (im) elements.push(new DOCX.Paragraph({ keepNext: true, alignment: DOCX.AlignmentType.CENTER, spacing: { before: 160, after: 60 }, children: [im] }));
           if (ev && ev.phrase) elements.push(new DOCX.Paragraph({ spacing: { after: 80 }, children: [new DOCX.TextRun({ text: (ev.nonConforme ? "⚠ " : "") + ev.phrase, size: 17, bold: ev.nonConforme, color: ev.nonConforme ? "B5730A" : DOCX_DARK })] }));
@@ -29375,8 +29801,8 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
           const noms = pb.mono ? [] : ["L1", "L2", "L3"];
           const L = pb.mono ? [5600, 4000] : [2600, 1750, 1750, 1750, 1750];
           const cell = (t, i, o = {}) => new DOCX.TableCell({ width: { size: L[i], type: DOCX.WidthType.DXA }, margins: o.entete ? CELL_MARGINS_ENTETE : { top: 60, bottom: 60, left: 110, right: 90 }, verticalAlign: DOCX.VerticalAlign.CENTER,
-            shading: o.entete ? { type: DOCX.ShadingType.CLEAR, fill: DOCX_ENTETE } : o.fond ? { type: DOCX.ShadingType.CLEAR, fill: o.fond } : undefined,
-            children: [new DOCX.Paragraph({ keepNext: true, alignment: i === 0 ? DOCX.AlignmentType.LEFT : DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text: String(t), size: o.entete ? 15 : 17, bold: !!(o.entete || o.gras), color: o.entete ? DOCX_WHITE : o.couleur || DOCX_DARK })] })] });
+            shading: o.entete ? { type: DOCX.ShadingType.CLEAR, fill: DOCX_TETE_FOND } : o.fond ? { type: DOCX.ShadingType.CLEAR, fill: o.fond } : undefined,
+            children: [new DOCX.Paragraph({ keepNext: true, alignment: i === 0 ? DOCX.AlignmentType.LEFT : DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text: String(t), size: o.entete ? 15 : 17, bold: !!(o.entete || o.gras), color: o.entete ? DOCX_TETE_TEXTE : o.couleur || DOCX_DARK })] })] });
           const kv = (v) => (v === null || v === undefined ? "—" : `${String(v).replace(".", ",")} kVAR`);
           const lignes = [
             new DOCX.TableRow({ tableHeader: true, cantSplit: true, children: ["Puissance réactive", ...noms.map((n) => `Q ${n}`), "Q total"].map((t, i) => cell(t, i, { entete: true })) }),
@@ -29636,11 +30062,11 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
       const custom = eq.controles[sec.key + "__custom"] || [];
       custom.forEach((c) => rowsMeca.push([c.label || "(action ajoutée)", "", c.action, c.etat]));
       // Type compact : les contrôles simples (conformes, sans mesure ni action) rejoignent le tableau « Contrôles » regroupé.
-      if (compact) {
-        const simpleR = (r) => !(Array.isArray(r[1]) ? r[1].some((x) => x && String(x.text ?? "").trim()) : String(r[1] || "").trim()) && !String(r[2] || "").trim() && (RANK_OF[r[3]] ?? 0) <= 0;
+      if (compact || DOCX_FICHE_EN_COURS) {
+        const simpleR = (r) => !(Array.isArray(r[1]) ? r[1].some((x) => x && String(x.text ?? "").trim()) : String(r[1] || "").trim()) && (DOCX_FICHE_EN_COURS || (!String(r[2] || "").trim() && (RANK_OF[r[3]] ?? 0) <= 0));
         const groupesM = [["Manœuvre", rowsM], [sec.title, rowsMeca]];
         const restes = [];
-        groupesM.forEach(([titre, rs]) => rs.forEach((r) => { if (simpleR(r)) { if (!controlesRegroupes.length) elements.push(MARQUEUR_REGROUPE); controlesRegroupes.push([titre === "Manœuvre" ? "Manœuvre — " + r[0] : r[0], "", "", r[3]]); } else restes.push([titre, r]); }));
+        groupesM.forEach(([titre, rs]) => rs.forEach((r) => { if (simpleR(r)) { if (!elements.includes(MARQUEUR_REGROUPE)) elements.push(MARQUEUR_REGROUPE); controlesRegroupes.push(DOCX_FICHE_EN_COURS ? { famille: titre, row: [r[0], "", r[2], r[3]] } : { famille: "", row: [titre === "Manœuvre" ? "Manœuvre — " + r[0] : r[0], "", "", r[3]] }); } else restes.push([titre, r]); }));
         if (restes.length) {
           elements.push(titreSection("Manœuvre et contrôles mécaniques"));
           elements.push(...docxControlesAuto(restes.map(([, r]) => r)));
@@ -29739,21 +30165,22 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
         ? "CEI 60076-3 / IEEE 43. Tension d'injection identique du début à la fin de l'essai — le type de mesure indique jusqu'où il est poussé : Standard (lecture instantanée), PI = R(10 min)/R(1 min), DAR = R(60 s)/R(30 s). L'enroulement non testé doit être court-circuité (shunté) et relié à la terre."
         : "IEEE 43 / pratique courante. Tension d'injection identique du début à la fin de l'essai — le type de mesure indique jusqu'où il est poussé : Standard (lecture instantanée), PI = R(10 min)/R(1 min), DAR = R(60 s)/R(30 s). Les phases non mesurées sont reliées à la terre pendant l'essai.")
       : null;
-    if (compact && !courbeAvecFichiers && !noteNorme && !(sec.key === "electriques" && equipementAvecTC(eq) && (eq.controles.tc_dynamique || []).some((tc) => tc.label))) {
+    if ((compact || DOCX_FICHE_EN_COURS) && !courbeAvecFichiers && !(compact && noteNorme) && !(sec.key === "electriques" && equipementAvecTC(eq) && (eq.controles.tc_dynamique || []).some((tc) => tc.label))) {
       const rowsSec = itemsAffiches.map((item) => { const v = eq.controles[sec.key][item.key] || { action: "", etat: "", fields: {} }; return [item.label, printFieldParts(item, v), v.action, v.etat]; });
       (eq.controles[sec.key + "__custom"] || []).forEach((c) => rowsSec.push([c.label || "(action ajoutée)", "", c.action, c.etat]));
       const sansDetail = (r) => !(Array.isArray(r[1]) ? r[1].some((x) => x && String(x.text ?? "").trim()) : String(r[1] || "").trim());
       const avecImages = itemsAffiches.some((it) => it.avecImage && ((eq.controles[sec.key][it.key] || {}).photos || []).length);
-      if (rowsSec.length && !avecImages && rowsSec.every((r) => sansDetail(r) && !String(r[2] || "").trim() && (RANK_OF[r[3]] ?? 0) <= 0)) {
-        if (!controlesRegroupes.length) elements.push(MARQUEUR_REGROUPE);
-        rowsSec.forEach((r) => controlesRegroupes.push([r[0], "", "", r[3]]));
+      // Rapport client : toute section sans valeur mesurée rejoint le bloc « Contrôles réalisés » (anomalies et actions comprises) ; sinon, contrôles conformes seulement.
+      if (rowsSec.length && !avecImages && rowsSec.every((r) => sansDetail(r) && (DOCX_FICHE_EN_COURS || (!String(r[2] || "").trim() && (RANK_OF[r[3]] ?? 0) <= 0)))) {
+        if (!elements.includes(MARQUEUR_REGROUPE)) elements.push(MARQUEUR_REGROUPE);
+        rowsSec.forEach((r) => controlesRegroupes.push({ famille: sec.title, row: [r[0], "", DOCX_FICHE_EN_COURS ? r[2] : "", r[3]] }));
         return;
       }
     }
-    if (!courbeAvecFichiers && noteNorme) elements.push(docxBlocInsecable([titreSection(sec.title), docxNormeNote(noteNorme)]));
+    if (!courbeAvecFichiers && noteNorme && !DOCX_FICHE_EN_COURS) elements.push(docxBlocInsecable([titreSection(sec.title), docxNormeNote(noteNorme)]));
     else if (!courbeAvecFichiers) elements.push(sectionEtat ? docxHeading(sec.title, compact ? 300 : 400, 120) : titreSection(sec.title));
-    if (noteNorme) {
-      // note déjà placée avec le titre, dans le même bloc insécable
+    if (noteNorme || DOCX_FICHE_EN_COURS) {
+      // note déjà placée avec le titre, dans le même bloc insécable — rapport client : notes normatives en annexe technique
     } else if (["resistance_contact_chambres", "resistances_contacts", "resistance_jonctions"].some((k) => sec.items.some((it) => it.key === k))) {
       elements.push(docxNormeNote("Repère CEI 62271-100 (pas de seuil normatif universel : comparaison à la valeur du constructeur ou aux visites précédentes). Mesure fiable et comparable d'une visite à l'autre uniquement avec un courant d'essai DC suffisant (100 A minimum usuel)."));
     } else if (sec.items.some((it) => it.key === "continuite_masses" || it.key === "continuite_masses_jdb")) {
@@ -29786,19 +30213,24 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
     const groupesSec = isoTransfo
       ? [...itemsAffiches.map((it) => ({ titre: it.label, cles: [it.key], schema: it.key })), { titre: "Autres contrôles", reste: true }]
       : GROUPES_CONTROLES_RAPPORT[sec.key] || null;
-    const blocsGroupes = !sectionEtat && groupesSec ? repartirGroupes(groupesSec, [...itemsAffiches.map((it, k) => ({ cle: it.key, row: rows[k] })), ...rows.slice(itemsAffiches.length).map((row) => ({ cle: null, row }))]) : null;
+    const blocsGroupes = !sectionEtat && groupesSec && !(isoTransfo && DOCX_FICHE_EN_COURS) ? repartirGroupes(groupesSec, [...itemsAffiches.map((it, k) => ({ cle: it.key, row: rows[k] })), ...rows.slice(itemsAffiches.length).map((row) => ({ cle: null, row }))]) : null;
     if (sectionEtat) { const t = docxControlTableCompact(rows); if (t) elements.push(t); } // sections « État » sur deux colonnes
+    else if (blocsGroupes && DOCX_FICHE_EN_COURS) {
+      const t = docxTableMesuresClient(blocsGroupes.flatMap((g) => [...(blocsGroupes.length > 1 ? [{ intertitre: g.titre }] : []), ...g.lignes.map((l) => l.row)]));
+      if (t) elements.push(t);
+      if (sec.key === "controles_disjoncteur" && blocsGroupes.some((g) => g.lignes.some((l) => l.cle === "moteur_rearmement"))) notesMoteurRearmement().forEach((n) => elements.push(docxNormeNote((/écart significatif/.test(n) ? "⚠ " : "") + n)));
+    }
     else if (blocsGroupes) {
       blocsGroupes.forEach((g) => {
         if (!(isoTransfo && g.schema)) elements.push(docxSousTitreRemarques(g.titre)); // isolement : le libellé de la mesure sert déjà de titre
         elements.push(...docxControlesAuto(g.lignes.map((l) => l.row)));
         // Images du groupe juste en dessous : copies d'écran des mesures de temps, schéma de branchement de la mesure d'isolement.
-        itemsAffiches.filter((it) => it.avecImage && g.lignes.some((l) => l.cle === it.key)).forEach((it) => {
+        if (!DOCX_FICHE_EN_COURS) itemsAffiches.filter((it) => it.avecImage && g.lignes.some((l) => l.cle === it.key)).forEach((it) => {
           const ph = ((eq.controles[sec.key][it.key] || {}).photos || []).filter((x) => x && x.dataUrl);
           const galerie = ph.length ? docxPhotosCoteACote(ph, 230, 200) : null;
           if (galerie) elements.push(galerie);
         });
-        if (g.schema) { const u = genererSchemaIsolementTransfo(eq, g.schema); const dU = u ? dimensionsPng(u) : null; const im = u ? docxImage(u, 400, dU && dU.w ? Math.round((400 * dU.h) / dU.w) : 253) : null; if (im) elements.push(new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { before: 80, after: 120 }, children: [im] })); }
+        if (g.schema && !DOCX_FICHE_EN_COURS) { const u = genererSchemaIsolementTransfo(eq, g.schema); const dU = u ? dimensionsPng(u) : null; const im = u ? docxImage(u, 400, dU && dU.w ? Math.round((400 * dU.h) / dU.w) : 253) : null; if (im) elements.push(new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { before: 80, after: 120 }, children: [im] })); }
         if (sec.key === "controles_disjoncteur" && g.lignes.some((l) => l.cle === "moteur_rearmement")) notesMoteurRearmement().forEach((n) => elements.push(docxNormeNote((/écart significatif/.test(n) ? "⚠ " : "") + n), docxSpacer(40)));
       });
     }
@@ -29819,13 +30251,13 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
     }
     if (sec.key === "controles_disjoncteur" && !blocsGroupes) notesMoteurRearmement().forEach((n) => elements.push(docxNormeNote((/écart significatif/.test(n) ? "⚠ " : "") + n), docxSpacer(40)));
     // Images jointes aux mesures de temps (copie d'écran de l'analyseur…) : sous le tableau, avec leur légende.
-    if (!blocsGroupes) itemsAffiches.filter((it) => it.avecImage).forEach((it) => {
+    if (!blocsGroupes && !DOCX_FICHE_EN_COURS) itemsAffiches.filter((it) => it.avecImage).forEach((it) => {
       const ph = ((eq.controles[sec.key][it.key] || {}).photos || []).filter((x) => x && x.dataUrl);
       if (!ph.length) return;
       const galerie = docxPhotosCoteACote(ph, 230, 200);
       if (galerie) elements.push(docxBlocInsecable([new DOCX.Paragraph({ keepNext: true, spacing: { before: 120, after: 40 }, children: [new DOCX.TextRun({ text: it.label, bold: true, size: 16, color: "555555" })] }), galerie]));
     });
-    if (sec.key === "mesure_isolement" && eq.type === "Transformateur") {
+    if (sec.key === "mesure_isolement" && eq.type === "Transformateur" && !DOCX_FICHE_EN_COURS) {
       {
         const vI = (eq.controles && eq.controles.mesure_isolement) || {};
         const faits = itemsIsolementTransfo(eq).filter((k) => vI[k] && vI[k].fields && (vI[k].fields.realise === "OUI" || numOf(vI[k].fields.valeur) !== null));
@@ -29867,29 +30299,26 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
       const c = calcComparaisonEnergie(eq);
       if (c) elements.push(docxComparaisonEnergieBox(c));
     }
-    elements.push(docxSpacer(compact ? 40 : 200));
-  });
+    elements.push(docxSpacer(compact || DOCX_FICHE_EN_COURS ? 40 : 200)); // rapport client : sections resserrées
+  } finally { if (DOCX_FICHE_EN_COURS) elements.push(...docxFormesOndeSection(eq, sec), ...docxHistoriqueSection(eq, sec, allSites, rapportDate)); } });
   // Contrôles simples regroupés : un seul tableau, à la place de la première section concernée.
   {
     const k = elements.indexOf(MARQUEUR_REGROUPE);
     if (k >= 0) {
-      const t = docxControlTableCompact(controlesRegroupes);
-      elements.splice(k, 1, titreSection("Contrôles"), ...(t ? [t] : []), docxSpacer(80));
+      if (DOCX_FICHE_EN_COURS) {
+        const familles = [];
+        [...controlesRegroupes, ...DOCX_FICHE_EN_COURS.simples].forEach((c) => { let f = familles.find((x) => x.titre === c.famille); if (!f) { f = { titre: c.famille, rows: [] }; familles.push(f); } f.rows.push(c.row); });
+        const bloc = [docxHeading("Contrôles réalisés")];
+        familles.forEach((f) => { const t = docxControlTableCompact(f.rows); if (t) bloc.push(new DOCX.Paragraph({ spacing: { before: 90, after: 40 }, keepNext: true, children: [new DOCX.TextRun({ text: f.titre, bold: true, size: 16, color: DOCX_NUIT })] }), t); });
+        if (familles.length) elements.splice(k, 1, ...bloc, docxSpacer(80)); else elements.splice(k, 1);
+      } else {
+        const t = docxControlTableCompact(controlesRegroupes.map((c) => c.row));
+        elements.splice(k, 1, titreSection("Contrôles"), ...(t ? [t] : []), docxSpacer(80));
+      }
     }
   }
-  // Encart « Synthèse de l'état » : liseré et fond à la couleur de l'état final de l'équipement.
-  elements.push(docxSpacer(compact ? 40 : 120));
-  elements.push(...(compact
-    ? docxRemarquesEquipement(texteRemarquesRapport(eq, { allEquipements: equipementsDuSiteDe(eq, allSites), locaux, rapportDate }), eq.etatFinal, [], "Synthèse de l'état et préconisations")
-    : docxRemarquesEquipement(texteRemarquesRapport(eq, { allEquipements: equipementsDuSiteDe(eq, allSites), locaux, rapportDate }), eq.etatFinal, docxEncartEtat("Synthèse de l'état — à l'issue de la maintenance", eq.etatFinal))));
-  if (compact) {
-    const photos = (eq.photos || []).filter((p) => p && p.dataUrl);
-    const grille = photos.length ? docxGrillePhotos(photos.slice(0, 4), { colonnes: photos.length === 4 ? 2 : 3, largeur: 150, hauteur: 113, serre: true, centre: true }) : null;
-    if (grille) {
-      elements.push(grille);
-      if (photos.length > 4) elements.push(new DOCX.Paragraph({ spacing: { before: 20, after: 0 }, children: [new DOCX.TextRun({ text: `+ ${photos.length - 4} photo${photos.length - 4 > 1 ? "s" : ""} dans l'annexe photos`, size: 14, italics: true, color: "5A6573" })] }));
-    }
-  } else { const grille = docxGrillePhotos(eq.photos, { legendeDefaut: "", centre: true }); if (grille) { elements.push(docxSpacer(160)); elements.push(new DOCX.Paragraph({ keepNext: true, spacing: { before: 0, after: 80 }, children: [new DOCX.TextRun({ text: "Photos", bold: true, size: 18, color: DOCX_BLUE })] })); elements.push(grille); } }
+  // Synthèse de la fiche sur lignes (état, constats, préconisations, points de vigilance) — les photos sont en tête de fiche.
+  elements.push(...docxSyntheseFiche(texteRemarquesRapport(eq, { allEquipements: equipementsDuSiteDe(eq, allSites), locaux, rapportDate }), eq.etatFinal));
 
   // Courbe de déclenchement (Disjoncteur BT) : normalement insérée dans sa propre section (voir la boucle
   // des sections ci-dessus). Repli : si cette section n'a pas été affichée (ex. niveau de maintenance qui
@@ -29933,8 +30362,8 @@ function docxFooterPagination(mention = "", o = {}) {
         tabStops: [{ type: DOCX.TabStopType.RIGHT, position: TABLE_WIDTH }],
         spacing: { before: 40, after: 0 },
         children: [
-          new DOCX.TextRun({ text: "HT MAINTENANCE", bold: true, color: DOCX_BLUE, size: 16, characterSpacing: 30 }),
-          new DOCX.TextRun({ text: o.renvoiPortee ? "   ·   Analyses indicatives : voir « Portée et limites du rapport »" : "   ·   Maintenance électrique HTA / BT / Conversion d'énergie", color: "66717E", size: 14 }),
+          new DOCX.TextRun({ text: "HT MAINTENANCE", bold: true, color: DOCX_BLUE, size: 16, characterSpacing: o.seul ? 60 : 30 }),
+          ...(o.seul ? [] : [new DOCX.TextRun({ text: o.renvoiPortee ? "   ·   Analyses indicatives : voir « Portée et limites du rapport »" : "   ·   Maintenance électrique HTA / BT / Conversion d'énergie", color: "66717E", size: 14 })]),
           new DOCX.TextRun({ text: "\tPage ", size: 15, color: "5A6573" }),
           new DOCX.TextRun({ children: [DOCX.PageNumber.CURRENT], size: 15, color: "5A6573", bold: true }),
           new DOCX.TextRun({ text: " / ", size: 15, color: "5A6573" }),
@@ -30131,8 +30560,8 @@ function docxEvolution(site, allSites) {
     shading: o.fond ? { type: DOCX.ShadingType.CLEAR, fill: o.fond } : undefined, borders: { top: a, left: a, right: a, bottom: o.sansFilet ? a : filet }, children: enfants });
   const para = (runs, centre) => new DOCX.Paragraph({ alignment: centre ? DOCX.AlignmentType.CENTER : undefined, spacing: { before: 0, after: 0, line: 260 }, children: runs });
   const TENDANCE = { pire: { t: "▲ dégradé", c: "C0392B", f: "FDF1F0" }, mieux: { t: "✓ amélioré", c: "0F8A5F", f: "EAF7F1" }, ecart: { t: "≈ à surveiller", c: "B5730A", f: "FDF3E3" } };
-  const entete = new DOCX.TableRow({ tableHeader: true, cantSplit: true, children: ["Équipement", "Évolution", "Tendance"].map((t, i) => new DOCX.TableCell({ width: { size: W[i], type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_ENTETE }, borders: { top: a, bottom: a, left: a, right: a },
-    children: [para([new DOCX.TextRun({ text: t.toUpperCase(), bold: true, size: 15, color: DOCX_WHITE, characterSpacing: 20 })], i === 2)] })) });
+  const entete = new DOCX.TableRow({ tableHeader: true, cantSplit: true, children: ["Équipement", "Évolution", "Tendance"].map((t, i) => new DOCX.TableCell({ width: { size: W[i], type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_TETE_FOND }, borders: { top: a, bottom: a, left: a, right: a },
+    children: [para([new DOCX.TextRun({ text: t.toUpperCase(), bold: true, size: 15, color: DOCX_TETE_TEXTE, characterSpacing: 20 })], i === 2)] })) });
   const rows = lignes.map((l, k) => {
     const tnd = TENDANCE[l.sens];
     const suivantMeme = lignes[k + 1] && lignes[k + 1].eq === l.eq;
@@ -31065,7 +31494,7 @@ async function generateAnnexePhotosDocx(site) {
   site = await resolvePhotosForDocx(site);
   const logoImg = docxImage(LOGO_TRANSPARENT, 62, Math.round(62 / LOGO_TRANSPARENT_RATIO));
   const headerTable = docxTable({ width: { size: 8800, type: DOCX.WidthType.DXA }, columnWidths: [8800], rows: [new DOCX.TableRow({ children: [new DOCX.TableCell({
-    width: { size: 8800, type: DOCX.WidthType.DXA }, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_DARK },
+    width: { size: 8800, type: DOCX.WidthType.DXA }, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_NUIT },
     children: [new DOCX.Paragraph({ spacing: { before: 120, after: 40 }, children: [
       ...(logoImg ? [logoImg, new DOCX.TextRun({ text: "   ", size: 2 })] : []),
       new DOCX.TextRun({ text: "ANNEXE PHOTOS", bold: true, color: DOCX_WHITE, size: 24 }),
@@ -31123,7 +31552,7 @@ function docxCoverPage(site, infos = {}) {
   const heros = docxTable({
     width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, columnWidths: [TABLE_WIDTH], borders: sansFiletsInterieurs,
     rows: [new DOCX.TableRow({ cantSplit: true, children: [new DOCX.TableCell({
-      width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_DARK }, borders: aucune,
+      width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_NUIT }, borders: aucune,
       margins: { top: compact ? 400 : 560, bottom: compact ? 450 : 700, left: 640, right: 500 },
       children: [
         new DOCX.Paragraph({ spacing: { before: 0, after: 0 }, children: logo ? [logo] : [] }),
@@ -31206,7 +31635,7 @@ function docxBandeauEtat(site, rankLabel, rank, compteur, nbPrioritaires = 0) {
   const bandeau = docxTable({
     width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, columnWidths: [TABLE_WIDTH], borders: { ...docxToutesAucune(), insideHorizontal: a, insideVertical: a },
     rows: [new DOCX.TableRow({ cantSplit: true, children: [new DOCX.TableCell({
-      width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_DARK },
+      width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_NUIT },
       margins: { top: 240, bottom: 240, left: 320, right: 200 }, borders: { top: a, bottom: a, right: a, left: { style: DOCX.BorderStyle.SINGLE, size: 72, color: couleur } },
       children: [
         new DOCX.Paragraph({ spacing: { after: 40 }, children: [new DOCX.TextRun({ text: "ÉTAT GLOBAL DE L'INSTALLATION", bold: true, color: DOCX_SILVER, size: 16, characterSpacing: 40 })] }),
@@ -31222,7 +31651,46 @@ function docxBandeauEtat(site, rankLabel, rank, compteur, nbPrioritaires = 0) {
     { compact: true, label: "Défaillants", valeur: String(compteur.defaillant), couleur: DOCX_RED, taille: 52, fond: DOCX_LIGHT },
     { compact: true, label: "Actions prioritaires", valeur: String(nbPrioritaires), couleur: nbPrioritaires ? DOCX_RED : DOCX_GREEN, taille: 52, fond: nbPrioritaires ? "FDECEA" : DOCX_LIGHT },
   ], TABLE_WIDTH, 120);
-  return [bandeau, docxSpacer(160), cartes, ...docxBarreRepartition(compteur)];
+  return [bandeau, docxSpacer(160), cartes]; // refonte : la barre de répartition est retirée (les chiffres suffisent)
+}
+// Refonte — phrase de synthèse courte sous les chiffres clés.
+function docxPhraseSynthese(site, compteur, nbPrioritaires) {
+  const total = compteur.conforme + compteur.degrade + compteur.defaillant + (compteur.nonRealise || 0);
+  const pl = (n, s, p) => `${n} ${n > 1 ? p : s}`;
+  const parts = [compteur.conforme && pl(compteur.conforme, "conforme", "conformes"), compteur.degrade && pl(compteur.degrade, "dégradé", "dégradés"),
+    compteur.defaillant && pl(compteur.defaillant, "défaillant", "défaillants"), compteur.nonRealise && pl(compteur.nonRealise, "non réalisé", "non réalisés")].filter(Boolean);
+  const liste = parts.length > 1 ? parts.slice(0, -1).join(", ") + " et " + parts[parts.length - 1] : (parts[0] || "");
+  const prochaine = site.rapport?.prochaineMaintenance ? dateFrIso(site.rapport.prochaineMaintenance) : "";
+  const texte = `${pl(total, "équipement contrôlé", "équipements contrôlés")} : ${liste}.`
+    + (nbPrioritaires ? ` ${pl(nbPrioritaires, "action prioritaire est à engager", "actions prioritaires sont à engager")} (voir le plan d'actions).` : compteur.degrade ? " Les actions préconisées sont à programmer (voir le plan d'actions)." : "")
+    + (prochaine ? ` La prochaine maintenance préventive est recommandée avant le ${prochaine}${compteur.defaillant ? ", après remise en conformité des équipements défaillants" : ""}.` : "");
+  return new DOCX.Paragraph({ spacing: { before: 160, after: 0, line: 276 }, children: [new DOCX.TextRun({ text: texte, size: 19, color: DOCX_DARK })] });
+}
+// Refonte — liste des équipements contrôlés (local, équipement cliquable vers sa fiche, état), avant le plan d'actions.
+function docxEquipementsControles(site) {
+  const a = docxAucuneBordure(), filet = { style: DOCX.BorderStyle.SINGLE, size: 4, color: "E2E6EB" };
+  const W = [2300, 5300, 2000];
+  const bord = { top: a, left: a, right: a, bottom: filet };
+  const cell = (i, enfants, o = {}) => new DOCX.TableCell({ width: { size: W[i], type: DOCX.WidthType.DXA }, margins: o.entete ? CELL_MARGINS_ENTETE : { top: 55, bottom: 55, left: 120, right: 100 },
+    verticalAlign: DOCX.VerticalAlign.CENTER, shading: o.entete ? { type: DOCX.ShadingType.CLEAR, fill: DOCX_TETE_FOND } : o.zebre ? { type: DOCX.ShadingType.CLEAR, fill: DOCX_ZEBRE } : undefined,
+    borders: bord, children: enfants });
+  const para = (runs) => new DOCX.Paragraph({ spacing: { before: 0, after: 0 }, children: runs });
+  const entete = new DOCX.TableRow({ tableHeader: true, cantSplit: true, children: ["Local", "Équipement", "État"].map((t, i) => cell(i, [para([new DOCX.TextRun({ text: t.toUpperCase(), bold: true, size: 15, color: DOCX_TETE_TEXTE, characterSpacing: 20 })])], { entete: true })) });
+  const locaux = site.locaux || [];
+  let precedent = null;
+  const rows = equipementsOrdreRapport(site.equipements).map((x, k) => {
+    const eq = x.eq, loc = locaux.find((l) => l.id === eq.localId);
+    const nomLocal = loc ? (loc.nom || "Local sans nom") : "—";
+    const afficheLocal = nomLocal !== precedent; precedent = nomLocal;
+    const nom = nomEquipementSite(eq, site);
+    return new DOCX.TableRow({ cantSplit: true, children: [
+      cell(0, [para([new DOCX.TextRun({ text: afficheLocal ? nomLocal : "", size: 17, color: "5A6573" })])], { zebre: k % 2 === 1 }),
+      cell(1, [para([new DOCX.InternalHyperlink({ anchor: docxBookmarkId(eq), children: [new DOCX.TextRun({ text: eq.type + (nom ? " — " + nom : ""), size: 17, color: DOCX_DARK })] })])], { zebre: k % 2 === 1 }),
+      cell(2, [docxPastilleEtat(eq.etatFinal)], { zebre: k % 2 === 1 }),
+    ] });
+  });
+  return [docxHeading("Équipements contrôlés", 300, 90), docxTable({ width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, columnWidths: W, borders: { ...docxToutesAucune(), insideHorizontal: a, insideVertical: a }, rows: [entete, ...rows] }),
+    new DOCX.Paragraph({ spacing: { before: 60, after: 0 }, children: [new DOCX.TextRun({ text: "Cliquez sur un équipement pour ouvrir sa fiche.", size: 15, italics: true, color: "5A6573" })] })];
 }
 async function generateSiteDocx(site, allSites) {
   await etapeRapport(3, "Préparation du rapport…");
@@ -31293,44 +31761,29 @@ async function generateSiteDocx(site, allSites) {
   // Données de synthèse calculées une fois : plan d'actions (en tête) et cartes « Détail par équipement ».
   const donneesSynthese = donneesSyntheseSite(genererSyntheseSite(site), site);
   const nbPrioritaires = lignesPlanActions(donneesSynthese).filter((l) => l.niveau === 3).length;
-  const children = [docxAncre("som_synthese"), ...docxBandeauEtat(site, rankLabel, rank, compteur, nbPrioritaires), docxSpacer(120)];
+  // Refonte — page de synthèse : état et chiffres clés, phrase de synthèse, équipements contrôlés, puis plan d'actions.
+  const children = [docxAncre("som_synthese"), ...docxBandeauEtat(site, rankLabel, rank, compteur, nbPrioritaires), docxPhraseSynthese(site, compteur, nbPrioritaires)];
+  children.push(...docxEquipementsControles(site));
   children.push(...docxPlanActions(donneesSynthese, site), docxSpacer(120));
   const evolution = docxEvolution(site, allSites);
   if (evolution.length) children.push(...evolution, docxSpacer(120));
   // Synthèse générale (texte), puis sommaire cliquable avec l'état de chaque équipement (remplace la « Synthèse des équipements »),
   // puis le tableau « Rapport ». Le détail par équipement (constats / préconisations) n'est plus répété ici : il figure à la fin de chaque fiche.
-  children.push(docxAncre("som_remarques"), docxHeading("Synthèse générale"));
-  children.push(...docxSyntheseSiteStructuree(null, site, donneesSynthese, { sansDetail: true }));
-  children.push(docxHeading("Rapport"));
+  // Refonte : la synthèse rédigée est remplacée par la phrase de synthèse ; le tableau « Rapport » et les locaux passent en fin de rapport.
   const rapportTable = docxFieldTable(rapportRows);
-  if (rapportTable) children.push(rapportTable);
   // Synthèse toujours générée à partir des équipements (plus de bouton « compiler ») + complément du technicien.
 
   // Photos générales du site (ajoutées depuis l'onglet Rapport) — absentes du rapport principal
   // jusqu'ici, elles n'étaient reprises que dans le document séparé "Annexe photos".
-  const photosSiteRapport = (site.rapport && site.rapport.photos) || [];
+  const photosSiteRapport = ((site.rapport && site.rapport.photos) || []).filter((p) => p && p.dataUrl); // entrée sans image : ni titre, ni emplacement
   if (photosSiteRapport.length) {
     children.push(new DOCX.Paragraph({ keepNext: true, spacing: { before: 360, after: 80 }, children: [new DOCX.TextRun({ text: "Photos générales du site", bold: true, size: 20, color: DOCX_BLUE })] }));
     const grilleSite = docxGrillePhotos(photosSiteRapport, { centre: true });
     if (grilleSite) children.push(grilleSite);
   }
 
-  if (locauxTable) {
-    // Grand espacement avant Locaux, pour bien le détacher visuellement de ce qui précède.
-    children.push(new DOCX.Paragraph({ spacing: { before: 700, after: 0 }, children: [] }));
-    children.push(docxHeading("Locaux")); children.push(locauxTable); children.push(docxSpacer());
-  }
-
-  // Sommaire (après les locaux) : en haut de page, avec l'état de chaque équipement.
+  // Refonte : plus de sommaire séparé — la liste « Équipements contrôlés » de la synthèse renvoie à chaque fiche.
   const synoptique = docxSynoptiqueInstallation(site);
-  { const der = children[children.length - 1]; if (der instanceof DOCX.Paragraph) der.addChildElement(new DOCX.PageBreak()); else children.push(docxDebutPage()); } // sommaire en haut de page
-  children.push(...docxSommaire(site, [
-    { id: "som_synthese", titre: "État global et plan d'actions", avant: true },
-    ...(evolution.length ? [{ id: "som_evolution", titre: "Évolution depuis la dernière visite", avant: true }] : []),
-    ...(synoptique.length ? [{ id: "som_synoptique", titre: "Synoptique de l'installation", avant: true }] : []),
-    { id: "som_lire", titre: "Comment lire ce rapport" },
-    { id: "som_portee", titre: "Portée et limites du rapport" },
-  ]));
   await etapeRapport(38, "Synthèse et plan d'actions…");
   const ordreEqs = equipementsOrdreRapport(site.equipements);
   for (let rangEq = 0; rangEq < ordreEqs.length; rangEq++) {
@@ -31356,6 +31809,10 @@ async function generateSiteDocx(site, allSites) {
     children.push(docxDebutPage());
     children.push(...docxEquipementElements(eq, site.locaux, allSites, site.rapport?.date || ""));
   }
+  // Refonte : informations de l'intervention (contacts, préambule, environnement) et locaux, en fin de rapport.
+  { const der = children[children.length - 1]; if (der instanceof DOCX.Paragraph) der.addChildElement(new DOCX.PageBreak()); else children.push(docxDebutPage()); }
+  if (rapportTable) children.push(docxHeading("Informations sur l'intervention", 0, 90), rapportTable);
+  if (locauxTable) children.push(docxHeading("Locaux"), locauxTable);
   // « Comment lire ce rapport » (légende des états + glossaire des termes employés) : en fin de rapport.
   children.push(docxSpacer(240), docxAncre("som_lire"), ...docxCommentLire(site, donneesSynthese));
   children.push(docxSpacer(240), docxAncre("som_portee"), ...docxPorteeLimites());
@@ -31364,7 +31821,7 @@ async function generateSiteDocx(site, allSites) {
   children.push(new DOCX.Paragraph({ border: { top: { color: DOCX_SILVER, space: 4, style: DOCX.BorderStyle.SINGLE, size: 4 } }, spacing: { before: 100 }, children: [new DOCX.TextRun({ text: "HT Maintenance — Maintenance électrique HTA / BT", size: 14, color: "666666", italics: true })] }));
 
   const doc = new DOCX.Document({ styles: DOCX_STYLES, features: { updateFields: true }, sections: [
-    { properties: { titlePage: true, page: PAGE_CORPS }, footers: { default: docxFooterPagination(mentionProprieteRapport(site), { renvoiPortee: true }), first: new DOCX.Footer({ children: [new DOCX.Paragraph("")] }) }, children: [...couverture, ...children] },
+    { properties: { titlePage: true, page: PAGE_CORPS }, footers: { default: docxFooterPagination(mentionProprieteRapport(site), { seul: true }), first: new DOCX.Footer({ children: [new DOCX.Paragraph("")] }) }, children: [...couverture, ...children] },
   ] });
   await etapeRapport(92, "Assemblage du document Word…");
   return DOCX.Packer.toBlob(doc);
@@ -31476,7 +31933,7 @@ function docxEnteteIntervention(iv, couleurStatut) {
   const bloc = docxTable({
     width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, columnWidths: [TABLE_WIDTH], borders: sansFilets,
     rows: [new DOCX.TableRow({ cantSplit: true, children: [new DOCX.TableCell({
-      width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_DARK },
+      width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_NUIT },
       margins: { top: 420, bottom: 460, left: 560, right: 420 },
       borders: { top: aucune.top, bottom: aucune.bottom, right: aucune.right, left: { style: DOCX.BorderStyle.SINGLE, size: 72, color: couleurStatut } },
       children: [
@@ -31585,9 +32042,9 @@ async function generateInterventionDocx(iv, sites = []) {
     children.push(para("Aucun équipement renseigné.", { color: "666666" }));
   } else {
     const W = [4800, 2600, 2200];
-    const cellule = (i, enfants, entete) => new DOCX.TableCell({ width: { size: W[i], type: DOCX.WidthType.DXA }, margins: { top: 50, bottom: 50, left: 120, right: 110 }, verticalAlign: DOCX.VerticalAlign.CENTER, shading: entete ? { type: DOCX.ShadingType.CLEAR, fill: DOCX_ENTETE } : undefined, children: enfants });
+    const cellule = (i, enfants, entete) => new DOCX.TableCell({ width: { size: W[i], type: DOCX.WidthType.DXA }, margins: { top: 50, bottom: 50, left: 120, right: 110 }, verticalAlign: DOCX.VerticalAlign.CENTER, shading: entete ? { type: DOCX.ShadingType.CLEAR, fill: DOCX_TETE_FOND } : undefined, children: enfants });
     const texteCellule = (t, o = {}) => new DOCX.Paragraph({ children: [new DOCX.TextRun({ text: t, size: o.size ?? 18, bold: !!o.bold, color: o.color })] });
-    const entete = new DOCX.TableRow({ tableHeader: true, children: ["Équipement", "Localisation", "État"].map((t, i) => cellule(i, [texteCellule(t, { bold: true, size: 17, color: DOCX_WHITE })], true)) });
+    const entete = new DOCX.TableRow({ tableHeader: true, children: ["Équipement", "Localisation", "État"].map((t, i) => cellule(i, [texteCellule(t, { bold: true, size: 17, color: DOCX_TETE_TEXTE })], true)) });
     const lignes = liste.map((eq) => {
       const nom = nomEquipementRI(eq);
       // Fiche Sécurité : pas de marque (celle du local n'a pas de sens ici).
