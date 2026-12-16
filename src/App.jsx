@@ -26230,7 +26230,7 @@ const RE_CLE_DESCRIPTIF_CLIENT = /^(fabricant|modèle|marque|type\b|fonction|cou
 function premierePhraseClient(t) {
   const x = String(t || "").replace(/^[⚠✓✔]︎?\s*/, "").trim();
   const m = x.match(/^(.*?[.!?])(\s|$)/);
-  return (m ? m[1] : x).trim();
+  return (m ? m[1] : x).split(/\s\((?!\d)|\smais\s/)[0].replace(/[.,;:\s]+$/, "").trim() + ".";
 }
 // Analyse d'une ligne de contrôle [libellé, détail, action, état] : mesures (par phase regroupées), valeur attendue (une seule, courte),
 // alertes (première phrase des analyses en défaut), courant / tension d'essai (repris dans le libellé).
@@ -26244,12 +26244,13 @@ function analyseLigneClient(r) {
   let essai = "";
   parts.forEach((p) => {
     if (/non renseign/i.test(p.val)) return;
-    if (RE_CLE_ANALYSE_CLIENT.test(p.cle) || (!p.cle && /^[✓✔⚠]/.test(p.val))) { if (estDefaut(p) || /^⚠/.test(p.val)) alertes.push(premierePhraseClient(p.val)); return; }
+    if (RE_CLE_ANALYSE_CLIENT.test(p.cle) || /^[✓✔⚠]/.test(p.val)) { if (estDefaut(p) || /^⚠/.test(p.val)) alertes.push(premierePhraseClient(p.val)); return; }
     if (/^(courant d'essai|tension d'injection|tension d'essai)/i.test(p.cle)) { essai = p.val; return; }
     if (RE_CLE_DESCRIPTIF_CLIENT.test(p.cle)) return;
     const m = p.cle.match(RE_CLE_PHASE_CLIENT);
     if (m) { const g = m[1] || ""; if (!groupes.has(g)) { groupes.set(g, []); mesures.push({ groupe: g }); } groupes.get(g).push({ ph: m[2], ...p }); return; }
     if (p.cle && RE_CLE_ATTENDU_CLIENT.test(p.cle)) { attendus.push(p); return; }
+    if (String(p.val).length > 22 && !estDefaut(p)) return; // texte descriptif (ex. « Bobine à manque (sécurité positive) ») : pas une mesure
     mesures.push(/^valeur$/i.test(p.cle) && unite && !/[a-zA-Zµ%Ω°]/.test(p.val) ? { ...p, val: `${p.val} ${unite.val}` } : p);
   });
   // Attendu : une seule valeur, courte — tolérance min–max, sinon seuil, sinon référence ± écart admis, sinon repère.
@@ -26295,9 +26296,10 @@ function docxTableMesuresClient(rowsEntree, garderAvecSuite = false) {
     const famille = (ctx && ctx.section) || "Autres contrôles";
     if (tc) { ctx.simples.push({ famille, row: ["TC — " + tc[1].charAt(0).toLowerCase() + tc[1].slice(1), "", a.action, r[3]] }); return; }
     if (!a.mesures.length && !a.alertes.length) { ctx.simples.push({ famille, row: [a.label, "", a.action, r[3]] }); return; }
-    if (a.mesures.length === 1 && a.mesures[0].groupe === undefined && !a.alertes.length && String(a.mesures[0].val).length <= 22) {
-      const v = a.mesures[0].val + (a.attendu && (a.mesures[0].val + a.attendu).length <= 26 ? ` (${a.attendu})` : "");
-      ctx.simples.push({ famille, row: [a.label, v, a.action, r[3], { defaut: a.estDefaut(a.mesures[0]) }] }); return;
+    const joint = a.mesures.every((m) => m.groupe === undefined) ? a.mesures.map((m) => m.val).join(" · ") : "";
+    if (joint && !a.alertes.length && joint.length <= 24) {
+      const v = joint + (a.attendu && (joint + a.attendu).length <= 28 ? ` (${a.attendu})` : "");
+      ctx.simples.push({ famille, row: [a.label, v, a.action, r[3], { defaut: a.mesures.some((m) => a.estDefaut(m)) }] }); return;
     }
     const lib = ctx && ctx.sectionKey === "mesure_isolement" && !/^isolement/i.test(a.label) ? "Isolement " + a.label : a.label;
     lignes.push({ ...a, label: lib });
@@ -29436,11 +29438,12 @@ function docxEquipementSecurite(eq, schema, locaux, allSites, rapportDate) {
     const famille = /enveloppe/i.test(s2.title || k) ? "Enveloppe de protection" : "Local";
     s2.items.forEach((item) => {
       const v = valeur(k, item);
-      const parts = (printFieldParts(item, v) || []).filter((x) => x && String(x.text ?? "").includes(" : "));
+      const parts = (printFieldParts(item, v) || []).filter((x) => x && String(x.text ?? "").includes(" : ") && !/^(signification|aide|explication)/i.test(String(x.text)));
       if (DOCX_FICHE_EN_COURS && parts.length >= 2) {
         // Rapport client (maquette) : chaque point relevé sur sa ligne — « Propreté ✓ », « Température 15 °C ✓ », « Indice de protection IP3X ✓ ».
         parts.forEach((x) => {
           const t = String(x.text), q = t.indexOf(" : "), cle = t.slice(0, q).trim(), vv = t.slice(q + 3).trim();
+          if (/^(signification|aide|explication)/i.test(cle)) return; // texte explicatif du code : annexe
           const ok = /^(ok|oui|conforme|bon(ne)?|propre|présent(e)?|correct(e)?)$/i.test(vv), ko = /^(nok|non|non conforme|mauvais(e)?|absent(e)?|à revoir|insuffisant(e)?|sale)/i.test(vv);
           const etatL = (RANK_OF[v.etat] ?? -1) < 0 ? v.etat : ko ? ((RANK_OF[v.etat] ?? 0) >= 1 ? v.etat : "Dégradé") : "Conforme";
           lignesLocal.push({ famille, row: [cle, ok || ko ? "" : vv, "", etatL] });
@@ -30252,6 +30255,7 @@ function docxEquipementElementsFiche(eq, locaux, allSites, rapportDate = "") {
             f.l1 && { text: `L1 : ${f.l1}`, etat: tolTheoLigne ? docxColorerEtat(toleranceState(f.l1, tolTheoLigne.min, tolTheoLigne.max), value.etat) : null },
             f.l2 && { text: `L2 : ${f.l2}`, etat: tolTheoLigne ? docxColorerEtat(toleranceState(f.l2, tolTheoLigne.min, tolTheoLigne.max), value.etat) : null },
             f.l3 && { text: `L3 : ${f.l3}`, etat: tolTheoLigne ? docxColorerEtat(toleranceState(f.l3, tolTheoLigne.min, tolTheoLigne.max), value.etat) : null },
+            ...(DOCX_FICHE_EN_COURS && tolTheoLigne ? [{ text: `Tolérance min : ${tolTheoLigne.min}` }, { text: `Tolérance max : ${tolTheoLigne.max}` }] : []), // rapport client : tolérance dans « Repère »
           ].filter(Boolean);
           return ligneControleRapport(item.label, item, value, parts, sec.key);
         }
@@ -30270,8 +30274,8 @@ function docxEquipementElementsFiche(eq, locaux, allSites, rapportDate = "") {
       ], lignesRT.filter((l) => { const r = l.row; return (Array.isArray(r[1]) ? r[1].some((x) => x && String(x.text ?? x).trim()) : String(r[1] || "").trim()) || String(r[2] || "").trim() || r[3]; }));
       groupesRT.forEach((g) => {
         elements.push(docxSousTitreRemarques(g.titre));
-        if (g.theo === "bt1" && ligneTheoBT1) elements.push(ligneTheoBT1);
-        if (g.theo === "bt2" && ligneTheoBT2) elements.push(ligneTheoBT2);
+        if (g.theo === "bt1" && ligneTheoBT1 && !DOCX_FICHE_EN_COURS) elements.push(ligneTheoBT1);
+        if (g.theo === "bt2" && ligneTheoBT2 && !DOCX_FICHE_EN_COURS) elements.push(ligneTheoBT2);
         const tg = docxControlTable(g.lignes.map((l) => l.row)); if (tg) elements.push(tg);
       });
       elements.push(docxSpacer());
