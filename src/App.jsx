@@ -24750,6 +24750,9 @@ function startOfWeekMon(d) { const r = new Date(d); const day = (r.getDay() + 6)
 // (règle Storage « allow get » sur calendriers/{cle}/{fichier}) : le lien n'est connu que des abonnés et
 // peut être renouvelé à tout moment (nouvelle clé). Sens unique : l'app alimente l'agenda.
 const CALENDRIER_FENETRE_PASSE_JOURS = 30; // interventions récentes conservées dans l'agenda
+// Lien direct vers une activité (agenda, widget) : https://ht-maintenance.vercel.app/?ouvrir=rmp-<id> ou ri-<id>.
+const APP_URL_PUBLIQUE = "https://ht-maintenance.vercel.app/";
+const lienActivite = (uid) => `${APP_URL_PUBLIQUE}?ouvrir=${encodeURIComponent(String(uid).replace(/@ht-maintenance$/, ""))}`;
 const slugTechnicien = (nom) => String(nom || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "sans-nom";
 const urlCalendrier = (cle, slug) => `https://firebasestorage.googleapis.com/v0/b/${STORAGE_BUCKET}/o/${encodeURIComponent(`calendriers/${cle}/${slug}.ics`)}?alt=media`;
 const icsEchapper = (t) => String(t || "").replace(/\\/g, "\\\\").replace(/;/g, "\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
@@ -24863,6 +24866,7 @@ function genererIcs(nomCalendrier, evenements) {
     }
     l.push(`SUMMARY:${icsEchapper(e.titre)}`);
     if (e.adresse) l.push(`LOCATION:${icsEchapper(e.adresse)}`);
+    l.push(`URL;VALUE=URI:${lienActivite(e.uid)}`);
     l.push(`DESCRIPTION:${icsEchapper(e.description)}`, "END:VEVENT");
   });
   l.push("END:VCALENDAR");
@@ -34420,6 +34424,20 @@ function AppPrincipale({ currentUser, onLogout }) {
     }
     setSelectedId(id);
   }
+  // Lien direct (?ouvrir=rmp-<id> ou ?ouvrir=ri-<id>, depuis l'agenda ou le widget) : ouvre l'activité
+  // dès que les données sont chargées, puis retire le paramètre de l'adresse. Activité introuvable : accueil.
+  const lienAOuvrir = useRef((() => { try { return new URLSearchParams(window.location.search).get("ouvrir"); } catch (e) { return null; } })());
+  useEffect(() => {
+    const v = lienAOuvrir.current;
+    if (!v || !loaded || !ivLoaded) return;
+    lienAOuvrir.current = null;
+    try { window.history.replaceState(null, "", window.location.pathname + window.location.hash); } catch (e) { /* facultatif */ }
+    const m = /^(rmp|ri)-(.+)$/.exec(v);
+    if (!m) return;
+    if (m[1] === "rmp") {
+      if (sites.some((s) => s.id === m[2]) || sitesArchives.some((s) => s.id === m[2])) { setSelectedIvId(null); ouvrirSite(m[2]); window.scrollTo(0, 0); }
+    } else if (interventions.some((iv) => iv.id === m[2])) { setSelectedId(null); setSelectedIvId(m[2]); window.scrollTo(0, 0); }
+  }, [loaded, ivLoaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sauvegarde complète : RMP (archives chargées au préalable), RI, clients, contacts, caractéristiques.
   const [donneesOuvert, setDonneesOuvert] = useState(false);
