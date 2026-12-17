@@ -6957,17 +6957,17 @@ function ContactPersonneAutocomplete({ contact, onChangeContact, clientNom, site
   const setField = (k, v) => onChangeContact({ ...contact, [k]: v });
 
   return (
-    <div>
+    <div style={{ minWidth: 0, maxWidth: "100%" }}>
       {(contactsDuClient.length > 0 || (copierDepuis && (copierDepuis.prenom || copierDepuis.nom || copierDepuis.email))) && (
-        <div style={{ marginBottom: 8, display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
-          {contactsDuClient.length > 0 && <span style={{ fontSize: 10.5, color: "#8B96A3" }}>Contacts connus pour {[clientNom, siteNom].filter(Boolean).join(" / ")} :</span>}
+        <div style={{ marginBottom: 8, display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", minWidth: 0, maxWidth: "100%" }}>
+          {contactsDuClient.length > 0 && <span style={{ fontSize: 10.5, color: "#8B96A3" }}>Contacts connus pour {[clientNom, siteNom].filter(Boolean).filter((n, i, t) => t.findIndex((x) => x.trim().toLowerCase() === n.trim().toLowerCase()) === i).join(" / ")} :</span>}
           {contactsDuClient.map((c, i) => (
-            <span key={i} onClick={() => pick(c)} style={{ fontSize: 11, padding: "3px 9px", borderRadius: 12, background: "rgba(10,93,168,0.08)", color: BRAND.blue, cursor: "pointer", whiteSpace: "nowrap" }}>
+            <span key={i} onClick={() => pick(c)} style={{ fontSize: 11, padding: "3px 9px", borderRadius: 12, background: "rgba(10,93,168,0.08)", color: BRAND.blue, cursor: "pointer", maxWidth: "100%", overflowWrap: "anywhere" }}>
               {c.prenom} {c.nom}
             </span>
           ))}
           {copierDepuis && (copierDepuis.prenom || copierDepuis.nom || copierDepuis.email) && (
-            <span onClick={() => pick(copierDepuis)} style={{ fontSize: 11, padding: "3px 9px", borderRadius: 12, background: "rgba(15,138,95,0.1)", color: "#0F8A5F", cursor: "pointer", whiteSpace: "nowrap" }}>
+            <span onClick={() => pick(copierDepuis)} style={{ fontSize: 11, padding: "3px 9px", borderRadius: 12, background: "rgba(15,138,95,0.1)", color: "#0F8A5F", cursor: "pointer", maxWidth: "100%", overflowWrap: "anywhere" }}>
               ↳ {copierLabel || "Copier"} ({[copierDepuis.prenom, copierDepuis.nom].filter(Boolean).join(" ") || copierDepuis.email})
             </span>
           )}
@@ -26158,7 +26158,7 @@ function docxControlTableCompact(rows) {
   const cellEtat = (etat, largeur, fond, r) => new DOCX.TableCell({
     width: { size: largeur, type: DOCX.WidthType.DXA }, margins: { top: 40, bottom: 40, left: 60, right: 60 }, verticalAlign: DOCX.VerticalAlign.CENTER,
     shading: fond ? { type: DOCX.ShadingType.CLEAR, fill: fond } : undefined,
-    children: [client ? new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { before: 0, after: 0 }, children: [
+    children: [client ? new DOCX.Paragraph({ alignment: DOCX.AlignmentType.RIGHT, spacing: { before: 0, after: 0 }, children: [
       ...(r && typeof r[1] === "string" && r[1] ? [new DOCX.TextRun({ text: r[1] + "\u00A0\u00A0", size: 15, bold: !!(r[4] && r[4].defaut), color: r[4] && r[4].defaut ? DOCX_RED : "3E4A5C" })] : []), ...symboleClient(etat)] })
       : etat ? docxPastilleEtat(etat) : docxMiniParagraphe()],
   });
@@ -29353,7 +29353,7 @@ function docxBandeauFiche(eq, locaux) {
     new DOCX.TextRun({ text: repere, bold: true, size: 26, color: DOCX_WHITE }),
     ...(local && local !== repere ? [new DOCX.TextRun({ text: "     " + local, size: 17, color: "C0C6CE" })] : []),
   ] });
-  const droite = new DOCX.Paragraph({ keepNext: true, alignment: DOCX.AlignmentType.CENTER, spacing: { before: 0, after: 0 }, children: eq.etatFinal ? [
+  const droite = new DOCX.Paragraph({ keepNext: true, alignment: DOCX.AlignmentType.RIGHT, spacing: { before: 0, after: 0 }, children: eq.etatFinal ? [
     new DOCX.TextRun({ text: "● ", bold: true, size: 20, color: c ? c.bord : "8B96A3" }),
     new DOCX.TextRun({ text: String(eq.etatFinal).toUpperCase(), bold: true, size: 17, color: DOCX_WHITE, characterSpacing: 10 }),
   ] : [] });
@@ -34517,6 +34517,8 @@ function AppPrincipale({ currentUser, onLogout }) {
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&display=swap');
         .print-only { display: none; }
+        /* Taille du texte fixe : Safari (iPhone) agrandissait le texte d'une zone plus large que l'écran. */
+        html, body { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
         @media print {
           .no-print { display: none !important; }
           .print-only { display: block !important; }
