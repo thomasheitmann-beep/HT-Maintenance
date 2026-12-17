@@ -26566,12 +26566,12 @@ function normNombreSaisi(v) {
   const t = String(v).trim();
   return /^[-+]?[.,]\d+$/.test(t) ? t.replace(/^([-+]?)([.,])/, "$10$2") : v;
 }
-function docxValCell(text, state, garder = false) {
+function docxValCell(text, state, garder = false, largeur = 1600) {
   text = normNombreSaisi(text);
   const t = text === null || text === undefined || text === "" ? "—" : String(text);
   const defaut = state === "bad" || state === "warning";
   return new DOCX.TableCell({
-    width: { size: 1600, type: DOCX.WidthType.DXA }, margins: CELL_MARGINS, verticalAlign: DOCX.VerticalAlign.CENTER,
+    width: { size: largeur, type: DOCX.WidthType.DXA }, margins: DOCX_FICHE_EN_COURS ? { top: 30, bottom: 30, left: 60, right: 60 } : CELL_MARGINS, verticalAlign: DOCX.VerticalAlign.CENTER,
     children: [new DOCX.Paragraph({ keepNext: garder, alignment: DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text: t, size: 17, bold: defaut, color: defaut ? DOCX_RED : DOCX_DARK })] })],
   });
 }
@@ -26632,19 +26632,22 @@ function docxBuildMesuresTable(rows, headers, enteteDerniere = "Synthèse", mono
   rows = (rows || []).filter((r) => !ligneMesureVide(r)).map((r) => [r[0], r[1], r[2], r[3], avecUniteSynthese(r[0], r[4]), ...r.slice(5)]);
   if (!rows.length) return null;
   if (mono) return docxBuildMesuresTableMono(rows);
+  // Rapport client (maquette) : colonne Synthèse large (pas de retour à la ligne), lignes resserrées.
+  const [WG, WL, WS] = DOCX_FICHE_EN_COURS ? [2500, 1100, 3800] : [2800, 1600, 2000];
+  const MARGES_C = DOCX_FICHE_EN_COURS ? { top: 30, bottom: 30, left: 90, right: 70 } : CELL_MARGINS, MARGES_E = DOCX_FICHE_EN_COURS ? { top: 30, bottom: 30, left: 90, right: 70 } : CELL_MARGINS_ENTETE;
   const h = headers || ["L1", "L2", "L3"];
   const garderLigne = (idx) => (rows.length <= 14 ? idx < rows.length - 1 : idx < 2); // tableau court : d'un seul tenant
   const headCell = (text, width) => new DOCX.TableCell({
-    width: { size: width, type: DOCX.WidthType.DXA }, margins: CELL_MARGINS_ENTETE, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_TETE_FOND },
+    width: { size: width, type: DOCX.WidthType.DXA }, margins: MARGES_E, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_TETE_FOND },
     children: [new DOCX.Paragraph({ keepNext: true, alignment: DOCX.AlignmentType.CENTER, children: [new DOCX.TextRun({ text: DOCX_FICHE_EN_COURS ? String(text).toUpperCase() : text, size: DOCX_FICHE_EN_COURS ? 14 : 17, bold: true, color: DOCX_TETE_TEXTE, characterSpacing: DOCX_FICHE_EN_COURS ? 10 : 0 })] })],
   });
-  const header = new DOCX.TableRow({ cantSplit: true, tableHeader: true, children: [headCell("Grandeur", 2800), headCell(h[0], 1600), headCell(h[1], 1600), headCell(h[2], 1600), headCell(enteteDerniere, 2000)] });
+  const header = new DOCX.TableRow({ cantSplit: true, tableHeader: true, children: [headCell("Grandeur", WG), headCell(h[0], WL), headCell(h[1], WL), headCell(h[2], WL), headCell(enteteDerniere, WS)] });
   const body = rows.map((r, idx) => { const garder = garderLigne(idx); const etats = r[5] || [null, null, null]; return new DOCX.TableRow({ cantSplit: true, children: [
-    new DOCX.TableCell({ width: { size: 2800, type: DOCX.WidthType.DXA }, margins: CELL_MARGINS, verticalAlign: DOCX.VerticalAlign.CENTER, shading: idx % 2 === 1 ? { type: DOCX.ShadingType.CLEAR, fill: DOCX_ZEBRE } : undefined, children: [new DOCX.Paragraph({ keepNext: garder, children: [new DOCX.TextRun({ text: r[0], size: DOCX_FICHE_EN_COURS ? 16 : 17, bold: !DOCX_FICHE_EN_COURS, color: DOCX_FICHE_EN_COURS ? DOCX_DARK : "4A5563" })] })] }),
-    docxValCell(r[1], etats[0], garder), docxValCell(r[2], etats[1], garder), docxValCell(r[3], etats[2], garder),
-    new DOCX.TableCell({ width: { size: 2000, type: DOCX.WidthType.DXA }, margins: CELL_MARGINS, children: [new DOCX.Paragraph({ keepNext: garder, children: [new DOCX.TextRun({ text: (r[4] === "" || r[4] === null || r[4] === undefined) ? "—" : String(normNombreSaisi(r[4])), size: 16, ...(DOCX_FICHE_EN_COURS ? (() => { const d = (r[5] || []).some((e) => e === "bad" || e === "warning"); return { color: d ? DOCX_ORANGE : DOCX_DARK, bold: d }; })() : { color: "0A5DA8", bold: true }) })] })] }),
+    new DOCX.TableCell({ width: { size: WG, type: DOCX.WidthType.DXA }, margins: MARGES_C, verticalAlign: DOCX.VerticalAlign.CENTER, shading: idx % 2 === 1 ? { type: DOCX.ShadingType.CLEAR, fill: DOCX_ZEBRE } : undefined, children: [new DOCX.Paragraph({ keepNext: garder, children: [new DOCX.TextRun({ text: r[0], size: DOCX_FICHE_EN_COURS ? 16 : 17, bold: !DOCX_FICHE_EN_COURS, color: DOCX_FICHE_EN_COURS ? DOCX_DARK : "4A5563" })] })] }),
+    docxValCell(r[1], etats[0], garder, WL), docxValCell(r[2], etats[1], garder, WL), docxValCell(r[3], etats[2], garder, WL),
+    new DOCX.TableCell({ width: { size: WS, type: DOCX.WidthType.DXA }, margins: MARGES_C, children: [new DOCX.Paragraph({ keepNext: garder, children: [new DOCX.TextRun({ text: (r[4] === "" || r[4] === null || r[4] === undefined) ? "—" : String(normNombreSaisi(r[4])), size: 16, ...(DOCX_FICHE_EN_COURS ? (() => { const d = (r[5] || []).some((e) => e === "bad" || e === "warning"); return { color: d ? DOCX_ORANGE : DOCX_DARK, bold: d }; })() : { color: "0A5DA8", bold: true }) })] })] }),
   ]}); });
-  return docxTable({ width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, columnWidths: [2800, 1600, 1600, 1600, 2000], rows: [header, ...body] });
+  return docxTable({ width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, columnWidths: [WG, WL, WL, WL, WS], rows: [header, ...body] });
 }
 // Section de mesures sans aucune valeur saisie : une phrase plutôt qu'un titre seul ou un tableau de tirets.
 function docxAucuneMesure() {
@@ -30196,8 +30199,8 @@ function docxEquipementElementsFiche(eq, locaux, allSites, rapportDate = "") {
       const s = calcPuissanceApparente(eq, sec.key, suffixRes);
       const pCalc = calcPuissanceActive(eq, sec.key, suffixRes, monoRes);
       if (s !== null) {
-        elements.push(new DOCX.Paragraph({ spacing: { before: 60, after: 20 }, children: [new DOCX.TextRun({ text: `Puissance apparente calculée (S = U × I${monoRes ? "" : " × √3"}) : ${s} kVA`, bold: true, size: 17, color: DOCX_DARK })] }));
-        if (pCalc !== null) elements.push(new DOCX.Paragraph({ spacing: { before: 0, after: 40 }, children: [new DOCX.TextRun({ text: `Puissance active calculée (P = S × FP) : ${pCalc} kW`, bold: true, size: 17, color: DOCX_DARK })] }));
+        elements.push(new DOCX.Paragraph({ spacing: { before: 60, after: 20 }, children: [new DOCX.TextRun({ text: `Puissance apparente calculée (S = U × I${monoRes ? "" : " × √3"}) : ${s} kVA`, bold: !DOCX_FICHE_EN_COURS, size: DOCX_FICHE_EN_COURS ? 15 : 17, color: DOCX_FICHE_EN_COURS ? "5A6573" : DOCX_DARK })] }));
+        if (pCalc !== null) elements.push(new DOCX.Paragraph({ spacing: { before: 0, after: 40 }, children: [new DOCX.TextRun({ text: `Puissance active calculée (P = S × FP) : ${pCalc} kW`, bold: !DOCX_FICHE_EN_COURS, size: DOCX_FICHE_EN_COURS ? 15 : 17, color: DOCX_FICHE_EN_COURS ? "5A6573" : DOCX_DARK })] }));
         else elements.push(docxSpacer(40));
       } else elements.push(docxSpacer(40));
       elements.push(...docxNotesOnduleur(eq, allSites, rapportDate, sec.key));
@@ -30225,11 +30228,11 @@ function docxEquipementElementsFiche(eq, locaux, allSites, rapportDate = "") {
       const sUtil = calcPuissanceApparente(eq, sec.key, "utilisation");
       const pUtil = calcPuissanceActive(eq, sec.key, "utilisation", monoUtil);
       if (sUtil !== null) {
-        elements.push(new DOCX.Paragraph({ spacing: { before: 40, after: 20 }, children: [new DOCX.TextRun({ text: `Puissance apparente calculée (S = U × I${monoUtil ? "" : " × √3"}) : ${sUtil} kVA`, bold: true, size: 17, color: DOCX_DARK })] }));
+        elements.push(new DOCX.Paragraph({ spacing: { before: 40, after: 20 }, children: [new DOCX.TextRun({ text: `Puissance apparente calculée (S = U × I${monoUtil ? "" : " × √3"}) : ${sUtil} kVA`, bold: !DOCX_FICHE_EN_COURS, size: DOCX_FICHE_EN_COURS ? 15 : 17, color: DOCX_FICHE_EN_COURS ? "5A6573" : DOCX_DARK })] }));
         if (pUtil !== null) {
           const fpUtilAffiche = Math.round((pUtil / sUtil) * 1000) / 1000;
-          elements.push(new DOCX.Paragraph({ spacing: { before: 0, after: 20 }, children: [new DOCX.TextRun({ text: `FP calculé (cos φ fondamental et taux de distorsion courant) : ${fpUtilAffiche}`, bold: true, size: 17, color: DOCX_DARK })] }));
-          elements.push(new DOCX.Paragraph({ spacing: { before: 0, after: 20 }, children: [new DOCX.TextRun({ text: `Puissance active calculée (P = S × FP) : ${pUtil} kW`, bold: true, size: 17, color: DOCX_DARK })] }));
+          elements.push(new DOCX.Paragraph({ spacing: { before: 0, after: 20 }, children: [new DOCX.TextRun({ text: `FP calculé (cos φ fondamental et taux de distorsion courant) : ${fpUtilAffiche}`, bold: !DOCX_FICHE_EN_COURS, size: DOCX_FICHE_EN_COURS ? 15 : 17, color: DOCX_FICHE_EN_COURS ? "5A6573" : DOCX_DARK })] }));
+          elements.push(new DOCX.Paragraph({ spacing: { before: 0, after: 20 }, children: [new DOCX.TextRun({ text: `Puissance active calculée (P = S × FP) : ${pUtil} kW`, bold: !DOCX_FICHE_EN_COURS, size: DOCX_FICHE_EN_COURS ? 15 : 17, color: DOCX_FICHE_EN_COURS ? "5A6573" : DOCX_DARK })] }));
         }
       }
       elements.push(...docxNotesOnduleur(eq, allSites, rapportDate, sec.key));
@@ -30256,10 +30259,10 @@ function docxEquipementElementsFiche(eq, locaux, allSites, rapportDate = "") {
         if (th.parMoitie) parts.push(`Par ${th.parMoitie.demi ? "demi-branche" : "moitié"} : ${th.parMoitie.nominale} V (fin de décharge ${th.parMoitie.finDecharge} V)`);
         if (vCellule !== null) parts.push(`Tension par cellule (floating) : ${vCellule} V`);
         if (dr) parts.push(`Durée de décharge théorique : ${dr.dureeDechargeTheorique} h`, `Courant de recharge indicatif : ${dr.courantRechargeIndicatif} A`);
-        elements.push(new DOCX.Paragraph({ spacing: { before: 60, after: 20 }, children: [new DOCX.TextRun({ text: `Valeurs théoriques calculées — ${parts.join(" · ")}`, bold: true, size: 17, color: DOCX_DARK })] }));
+        elements.push(new DOCX.Paragraph({ spacing: { before: 60, after: 20 }, children: [new DOCX.TextRun({ text: `Valeurs théoriques calculées — ${parts.join(" · ")}`, bold: !DOCX_FICHE_EN_COURS, size: DOCX_FICHE_EN_COURS ? 15 : 17, color: DOCX_FICHE_EN_COURS ? "5A6573" : DOCX_DARK })] }));
       }
       const iSortie = calcCourantSortieRedresseur(eq);
-      if (iSortie !== null) elements.push(new DOCX.Paragraph({ spacing: { before: 20, after: 60 }, children: [new DOCX.TextRun({ text: `Courant de sortie redresseur (calculé) : ${iSortie} A`, bold: true, size: 17, color: DOCX_DARK })] }));
+      if (iSortie !== null) elements.push(new DOCX.Paragraph({ spacing: { before: 20, after: 60 }, children: [new DOCX.TextRun({ text: `Courant de sortie redresseur (calculé) : ${iSortie} A`, bold: !DOCX_FICHE_EN_COURS, size: DOCX_FICHE_EN_COURS ? 15 : 17, color: DOCX_FICHE_EN_COURS ? "5A6573" : DOCX_DARK })] }));
       else if (!th) elements.push(docxSpacer());
       { const notesB = docxNotesOnduleur(eq, allSites, rapportDate, sec.key); if (notesB.length) elements.push(docxSpacer(40), ...notesB); }
       return;
