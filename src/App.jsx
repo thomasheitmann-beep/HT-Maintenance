@@ -21977,6 +21977,9 @@ function SiteDetail({ site, allSites, update, onBack, onDelete, onPrint, onPrint
                   <button onClick={() => { setMenuPlus(false); onPrintAnnexe(site); }} style={{ ...btnGhost("#0F8A5F"), justifyContent: "flex-start" }} title="Génère un fichier Word séparé regroupant toutes les photos du site, classées par équipement et par contrôle">
                     <ImagePlus size={13} /> Annexe photos
                   </button>
+                  <button onClick={() => { setMenuPlus(false); onPrintAnnexe({ ...site, __annexeTechnique: true }); }} style={{ ...btnGhost(BRAND.blue), justifyContent: "flex-start" }} title="Génère un fichier Word séparé avec les schémas, diagrammes, copies d'écran des mesures et notes de méthode retirés du rapport client">
+                    <FileText size={13} /> Annexe technique
+                  </button>
                   <BoutonExportPiecesUsure site={site} />
                   <BoutonProtegerPdf />
                   <button onClick={() => { setMenuPlus(false); onCreateIntervention(site, site.equipements); }} style={{ ...btnGhost(BRAND.blue), justifyContent: "flex-start" }} title="Crée un compte rendu d'intervention pré-rempli avec tous les équipements de ce site">
@@ -23983,6 +23986,7 @@ function RapportsView({ sites, archives = null, interventions, onOpenSite, onOpe
                   <button onClick={() => onOpenSite(s.id)} style={btnGhost(BRAND.blue)}>Ouvrir</button>
                   <button onClick={() => onPrintSite(s)} style={btnGhost("#FFC107")}><FileText size={13} /> Word</button>
                   <button onClick={() => onPrintAnnexe(s)} style={btnGhost("#0F8A5F")}><ImagePlus size={13} /> Photos</button>
+                  <button onClick={() => onPrintAnnexe({ ...s, __annexeTechnique: true })} style={btnGhost(BRAND.blue)} title="Annexe technique : schémas, diagrammes et notes de méthode"><FileText size={13} /> Annexe</button>
                 </div>
                 {ivDuSite(s).length > 0 && (
                   <div style={{ marginTop: 6, display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -25779,8 +25783,14 @@ function ajouterVigilanceFiche(texte) {
   textesVigilanceNote(texte).forEach((x) => { if (!DOCX_FICHE_EN_COURS.vigilance.includes(x)) DOCX_FICHE_EN_COURS.vigilance.push(x); });
   return true;
 }
+let DOCX_NOTES_DERNIERE_FICHE = []; // notes de méthode de la dernière fiche générée (reprises dans l'annexe technique)
 function docxNormeNote(texte) {
-  if (ajouterVigilanceFiche(texte)) return null; // retiré de la fiche (voir le filtre de docxEquipementElements)
+  if (DOCX_FICHE_EN_COURS) {
+    const t = String(texte || "").trim();
+    if (t && !t.includes("⚠") && !DOCX_FICHE_EN_COURS.notes.includes(t)) DOCX_FICHE_EN_COURS.notes.push(t);
+    ajouterVigilanceFiche(texte);
+    return null; // retiré de la fiche (voir le filtre de docxEquipementElements)
+  }
   const alerte = typeof texte === "string" && texte.trim().startsWith("⚠");
   const accent = alerte ? "B5730A" : "0A5DA8";
   const fond = alerte ? "FDF3E3" : "EEF2F6";
@@ -29558,7 +29568,7 @@ function repartirGroupes(groupes, lignes) {
 }
 function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
   const precedent = DOCX_FICHE_EN_COURS;
-  DOCX_FICHE_EN_COURS = { vigilance: [], simples: [], section: "", sectionKey: "", mesures: [], fusibles: [], histo: null, exclus: new Set(), agreger: !["Onduleur", "Redresseur chargeur", "Onduleur simplifié", "Inverseur de source", "Batterie de compensation", "Bilan de puissance", "By-pass externe"].includes(eq.type) };
+  DOCX_FICHE_EN_COURS = { vigilance: [], simples: [], section: "", sectionKey: "", mesures: [], fusibles: [], histo: null, exclus: new Set(), notes: [], agreger: !["Onduleur", "Redresseur chargeur", "Onduleur simplifié", "Inverseur de source", "Batterie de compensation", "Bilan de puissance", "By-pass externe"].includes(eq.type) };
   try {
     const out = [];
     let sauter = false;
@@ -29577,6 +29587,7 @@ function docxEquipementElements(eq, locaux, allSites, rapportDate = "") {
       if (niv) { if (suivant > niv) { garde.unshift(e); suivant = niv; } continue; }
       garde.unshift(e); suivant = Infinity;
     }
+    DOCX_NOTES_DERNIERE_FICHE = DOCX_FICHE_EN_COURS.notes;
     return garde;
   } finally { DOCX_FICHE_EN_COURS = precedent; }
 }
@@ -30517,6 +30528,7 @@ function docxEquipementElementsFiche(eq, locaux, allSites, rapportDate = "") {
     }
     if (!courbeAvecFichiers && noteNorme && !DOCX_FICHE_EN_COURS) elements.push(docxBlocInsecable([titreSection(sec.title), docxNormeNote(noteNorme)]));
     else if (!courbeAvecFichiers) elements.push(sectionEtat ? docxHeading(sec.title, compact ? 300 : 400, 120) : titreSection(sec.title));
+    if (noteNorme && DOCX_FICHE_EN_COURS && !DOCX_FICHE_EN_COURS.notes.includes(noteNorme)) DOCX_FICHE_EN_COURS.notes.push(noteNorme);
     if (noteNorme || DOCX_FICHE_EN_COURS) {
       // note déjà placée avec le titre, dans le même bloc insécable — rapport client : notes normatives en annexe technique
     } else if (["resistance_contact_chambres", "resistances_contacts", "resistance_jonctions"].some((k) => sec.items.some((it) => it.key === k))) {
@@ -31830,6 +31842,80 @@ async function generateAttestationConsignationDocx(site, per, infos = {}) {
   const pied = para([run("HT MAINTENANCE", { bold: true, size: 14, color: BLEU, sp: 20 }), run(" · 15 route de Rauwiller, 57635 Lixheim · 06 73 66 96 36 · thomas.heitmann@orange.fr", { size: 13, color: GRIS }), run(`\t${infos.numero ? infos.numero + " · " : ""}page `, { size: 13, color: GRIS }), new DOCX.TextRun({ children: [DOCX.PageNumber.CURRENT], size: 13, color: GRIS }), run("/", { size: 13, color: GRIS }), new DOCX.TextRun({ children: [DOCX.PageNumber.TOTAL_PAGES], size: 13, color: GRIS })], { before: 0, after: 0, tabs: [{ type: DOCX.TabStopType.RIGHT, position: W }], border: { top: { style: DOCX.BorderStyle.SINGLE, size: 6, color: FILET, space: 4 } } });
   const children = [entete, filetAmbre, ident, espace(), engagement, espace(), schema, espace(), installation, espace(), validation];
   const doc = new DOCX.Document({ styles: DOCX_STYLES, sections: [{ properties: { page: { size: { width: A4_LARGEUR, height: A4_HAUTEUR }, margin: { top: 300, bottom: 460, left: 560, right: 560, footer: 140 } } }, footers: { default: new DOCX.Footer({ children: [pied] }) }, children }] });
+  return DOCX.Packer.toBlob(doc);
+}
+// Annexe technique (document séparé) : ce qui a été retiré des fiches du rapport client — schémas des appareils et des cellules,
+// serrures, couplage, schémas d'isolement, diagrammes de Fresnel, copies d'écran des mesures (oscillogrammes) et notes de méthode / normes.
+function annexeTechniqueEquipement(eq, site, allSites, date) {
+  const out = [];
+  const sous = (t) => new DOCX.Paragraph({ keepNext: true, spacing: { before: 120, after: 50 }, children: [new DOCX.TextRun({ text: t, bold: true, size: 17, color: DOCX_NUIT })] });
+  const image = (u, larg, hDef) => { if (!u) return null; const d = dimensionsPng(u); const im = docxImage(u, larg, d && d.w ? Math.round((larg * d.h) / d.w) : hDef); return im ? new DOCX.Paragraph({ alignment: DOCX.AlignmentType.CENTER, spacing: { before: 40, after: 80 }, children: [im] }) : null; };
+  const ajoute = (titre, ...elts) => { const e = elts.filter(Boolean); if (e.length) out.push(sous(titre), ...e); };
+  try {
+    if (["Disjoncteur BT", "Interrupteur BT"].includes(eq.type)) ajoute("Schéma de l'appareil", image(genererSchemaAppareilBT(eq), 360, 260));
+    if (TYPES_CELLULES_HTA.includes(eq.type)) ajoute("Schéma de la cellule", image(genererSchemaCelluleHTA(eq), 260, 300));
+    if (TYPES_SERRURES.includes(eq.type) && (eq.serrures || []).some((sr) => cleSerrure(sr.cle))) {
+      const rowsS = (eq.serrures || []).filter((sr) => cleSerrure(sr.cle)).map((sr) => [`Clé ${String(sr.cle).trim()} — ${sr.organe || "organe non précisé"}`, [`clé ${String(sr.etat || "—").toLowerCase()} en exploitation`, sr.marque && `serrure ${sr.marque}`, sr.numero && `n° ${sr.numero}`, cleSerrure(sr.lieeA) && `liée à la clé ${String(sr.lieeA).trim()} (${String(sr.liaison || "Anneau soudé").toLowerCase()})`, String(sr.horsApp || "").trim() && `serrure associée : ${String(sr.horsApp).trim()}${sr.horsAppOrgane ? `, ${sr.horsAppOrgane.toLowerCase()}` : ""} (clé ${String(sr.horsAppEtat || etatHorsAppDefaut(sr)).toLowerCase()})`, sr.controle && `contrôle : ${String(sr.controle).toLowerCase()}`, sr.observation].filter(Boolean).join(" · ")]);
+      ajoute("Interverrouillage — serrures et clés", docxFieldTable(rowsS));
+    }
+    if (eq.type === "Transformateur") {
+      ajoute("Couplage", image(genererSchemaCouplageTransfo(eq), 480, 240));
+      const vI = (eq.controles && eq.controles.mesure_isolement) || {};
+      const faits = itemsIsolementTransfo(eq).filter((k) => vI[k] && vI[k].fields && (vI[k].fields.realise === "OUI" || numOf(vI[k].fields.valeur) !== null));
+      ajoute("Schémas de mesure d'isolement", ...faits.map((k) => image(genererSchemaIsolementTransfo(eq, k), 380, 240)));
+      ajoute("Courbe d'absorption de l'isolement", image(genererCourbeAbsorptionIsolement(eq), 460, 250));
+    }
+    if (TYPES_AVEC_RELAIS.includes(eq.type)) {
+      const seuils = (eq.controles.parametrage_relais_seuils || []).filter((x) => x.label && x.essai && zoneDirectionnelle(eq, x) && ["l1", "l2", "l3", "angleBas", "angleHaut", "contreEssai"].some((k) => String((x.essai.fields || {})[k] || "").trim()));
+      seuils.forEach((x) => { const ev = evalFresnel(eq, x); ajoute(`Diagramme de Fresnel — ${String(x.label).split(" — ")[0]}`, image(genererFresnelSeuil(eq, x), 400, 310),
+        ev && ev.phrase ? new DOCX.Paragraph({ spacing: { after: 60 }, children: [new DOCX.TextRun({ text: ev.phrase, size: 16, color: ev.nonConforme ? DOCX_ORANGE : DOCX_DARK })] }) : null); });
+    }
+    // Copies d'écran des mesures (analyseur de disjoncteur, oscilloscope…) — les formes d'onde des onduleurs restent dans la fiche.
+    const schema = getSchema(eq);
+    ((schema && schema.sections) || []).forEach((sc) => (sc.items || []).filter((it) => it.avecImage && !it.formeOnde).forEach((it) => {
+      const ph = ((((eq.controles || {})[sc.key] || {})[it.key] || {}).photos || []).filter((p) => p && p.dataUrl);
+      if (ph.length) ajoute(it.label, docxGrillePhotos(ph, { colonnes: 2, largeur: 280, hauteur: 210, centre: true }));
+    }));
+    // Notes de méthode et références normatives de la fiche.
+    try { docxEquipementElements(eq, site.locaux, allSites, date); } catch (e) { DOCX_NOTES_DERNIERE_FICHE = []; }
+    const notes = [...DOCX_NOTES_DERNIERE_FICHE];
+    if (eq.type === "Analyse d'huile") {
+      const secR = ((schema && schema.sections) || []).find((x) => x.key === "resultats");
+      (secR ? secR.items : []).filter((it) => ((eq.controles.resultats || {})[it.key] || {}).fields?.realise === "OUI" && EXPLICATIF_ANALYSE_HUILE[it.key])
+        .forEach((it) => notes.push(`${it.label.replace(/\s*\(.*\)\s*$/, "")} : ${EXPLICATIF_ANALYSE_HUILE[it.key]}`));
+      if (notes.length) notes.push(methodeAnalyseHuile(eq));
+    }
+    if (eq.type === "Transformateur" && eq.identification?.typeRefroidissement && DESCRIPTION_REFROIDISSEMENT_TRANSFO[eq.identification.typeRefroidissement])
+      notes.unshift(`${eq.identification.typeRefroidissement} (CEI 60076-2) — ${DESCRIPTION_REFROIDISSEMENT_TRANSFO[eq.identification.typeRefroidissement]}`);
+    if (notes.length) { out.push(sous("Notes de méthode, références et analyses complémentaires")); notes.forEach((n) => out.push(docxNormeNote(n), docxSpacer(40))); }
+  } catch (e) { console.warn("[Annexe technique]", eq.type, e); }
+  return out;
+}
+async function generateAnnexeTechniqueDocx(site, allSites) {
+  await ensureDocx();
+  site = await resolvePhotosForDocx(site);
+  const tous = (allSites || []).map((x) => (x.id === site.id ? site : x));
+  const date = (site.rapport && site.rapport.date) || "";
+  const logoImg = docxImage(LOGO_TRANSPARENT, 62, Math.round(62 / LOGO_TRANSPARENT_RATIO));
+  const enTete = docxTable({ width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, columnWidths: [TABLE_WIDTH], rows: [new DOCX.TableRow({ children: [new DOCX.TableCell({
+    width: { size: TABLE_WIDTH, type: DOCX.WidthType.DXA }, shading: { type: DOCX.ShadingType.CLEAR, fill: DOCX_NUIT }, margins: { top: 120, bottom: 120, left: 200, right: 200 },
+    children: [new DOCX.Paragraph({ spacing: { before: 60, after: 40 }, children: [...(logoImg ? [logoImg, new DOCX.TextRun({ text: "   ", size: 2 })] : []), new DOCX.TextRun({ text: "ANNEXE TECHNIQUE", bold: true, color: DOCX_WHITE, size: 26 })] }),
+      new DOCX.Paragraph({ spacing: { after: 40 }, children: [new DOCX.TextRun({ text: [site.nom, site.client].filter(Boolean).join(" — "), color: DOCX_SILVER, size: 20 })] }),
+      new DOCX.Paragraph({ spacing: { after: 60 }, children: [new DOCX.TextRun({ text: `Complément du rapport de maintenance${date ? ` du ${dateFrIso(date)}` : ""} : schémas, diagrammes, copies d'écran des mesures et notes de méthode.`, color: "C0C6CE", size: 16 })] })],
+  })] })] });
+  const children = [enTete, docxSpacer(200)];
+  let nb = 0;
+  for (const eq0 of equipementsTries(site.equipements || [])) {
+    const eq = repairEquipementControles(eq0);
+    const blocs = annexeTechniqueEquipement(eq, site, tous, date);
+    if (!blocs.length) continue;
+    if (nb) children.push(docxSpacer(240));
+    nb++;
+    children.push(docxBandeauFiche(eq, site.locaux), docxSpacer(40), ...blocs);
+    if (typeof suiviGenerationRapport === "function") suiviGenerationRapport(10 + Math.round((80 * nb) / Math.max(1, (site.equipements || []).length)), `Annexe technique — ${eq.type}`);
+  }
+  if (!nb) children.push(new DOCX.Paragraph({ children: [new DOCX.TextRun({ text: "Aucun élément technique complémentaire pour ce site.", italics: true, size: 20, color: "666666" })] }));
+  const doc = new DOCX.Document({ styles: DOCX_STYLES, features: { updateFields: true }, sections: [{ properties: { page: PAGE_CORPS }, footers: { default: docxFooterPagination(mentionProprieteRapport(site), { seul: true }) }, children }] });
   return DOCX.Packer.toBlob(doc);
 }
 async function generateAnnexePhotosDocx(site) {
@@ -34340,7 +34426,7 @@ function AppPrincipale({ currentUser, onLogout }) {
     if (!printSite && !printIv && !printAnnexeSite) return;
     let cancelled = false;
     let dernierPct = 0;
-    const libelleDoc = printSite ? "rapport de maintenance" : printIv ? "compte rendu d'intervention" : "annexe photos";
+    const libelleDoc = printSite ? "rapport de maintenance" : printIv ? "compte rendu d'intervention" : printAnnexeSite && printAnnexeSite.__annexeTechnique ? "annexe technique" : "annexe photos";
     setGeneration({ pct: 2, texte: "Préparation…", titre: `Génération du ${libelleDoc}` });
     suiviGenerationRapport = (pct, texte) => { dernierPct = Math.max(dernierPct, pct); if (!cancelled) setGeneration((g) => ({ ...(g || {}), pct: dernierPct, texte })); };
     (async () => {
@@ -34352,6 +34438,10 @@ function AppPrincipale({ currentUser, onLogout }) {
         } else if (printIv) {
           const blob = await generateInterventionDocx(printIv, sites);
           if (!cancelled) downloadBlob(blob, nomFichierIntervention(printIv));
+        } else if (printAnnexeSite && printAnnexeSite.__annexeTechnique) {
+          const { __annexeTechnique, ...siteAT } = printAnnexeSite;
+          const blob = await generateAnnexeTechniqueDocx(siteAT, sites);
+          if (!cancelled) downloadBlob(blob, `Annexe_technique_${(siteAT.nom || siteAT.local || "site").replace(/[^a-z0-9]+/gi, "_")}.docx`);
         } else if (printAnnexeSite) {
           const blob = await generateAnnexePhotosDocx(printAnnexeSite);
           if (!cancelled) downloadBlob(blob, `Annexe_photos_${(printAnnexeSite.nom || printAnnexeSite.local || "site").replace(/[^a-z0-9]+/gi, "_")}.docx`);
