@@ -21738,6 +21738,7 @@ function SiteDetail({ site, allSites, update, onBack, onDelete, onPrint, onPrint
   // Informations client / site / contacts : dépliées pour un site neuf, repliées en résumé une fois renseignées.
   const [infosOuvertes, setInfosOuvertes] = useState(() => !(site.client || site.nom));
   const [menuPlus, setMenuPlus] = useState(false);
+  const [menuPlusGauche, setMenuPlusGauche] = useState(false); // bouton dans la moitié gauche de l'écran : menu ouvert vers la droite (iPad)
   const [apercuSchemas, setApercuSchemas] = useState(false);
   const [consignationOuverte, setConsignationOuverte] = useState(false);
   const [reprendreOpen, setReprendreOpen] = useState(false);
@@ -21970,10 +21971,10 @@ function SiteDetail({ site, allSites, update, onBack, onDelete, onPrint, onPrint
             {apercuSchemas && <ApercuSchemasSite site={site} onFermer={() => setApercuSchemas(false)} onOuvrirEquipement={(id) => { setApercuSchemas(false); setActiveTab(id); }} />}
             <button onClick={envoyerRapportParMail} style={btnGhost(BRAND.blue)}><Mail size={13} /> Préparer l'email</button>
             <div style={{ position: "relative" }}>
-              <button onClick={() => setMenuPlus((o) => !o)} style={btnGhost()} title="Autres actions" aria-expanded={menuPlus}>⋯ Plus</button>
+              <button onClick={(e) => { try { const r = e.currentTarget.getBoundingClientRect(); setMenuPlusGauche(r.left + r.width / 2 < (window.innerWidth || 1024) / 2); } catch (err) { /* position par défaut */ } setMenuPlus((o) => !o); }} style={btnGhost()} title="Autres actions" aria-expanded={menuPlus}>⋯ Plus</button>
               {menuPlus && (<>
                 <div onClick={() => setMenuPlus(false)} style={{ position: "fixed", inset: 0, zIndex: 40 }} />
-                <div style={{ position: "absolute", right: 0, bottom: "110%", zIndex: 50, background: "#fff", border: "1px solid #D8DEE5", borderRadius: 12, boxShadow: "0 14px 34px rgba(0,0,0,0.18)", padding: 8, display: "flex", flexDirection: "column", gap: 6, minWidth: 250 }}>
+                <div style={{ position: "absolute", ...(menuPlusGauche ? { left: 0 } : { right: 0 }), bottom: "110%", zIndex: 50, background: "#fff", border: "1px solid #D8DEE5", borderRadius: 12, boxShadow: "0 14px 34px rgba(0,0,0,0.18)", padding: 8, display: "flex", flexDirection: "column", gap: 6, minWidth: "min(250px, calc(100vw - 32px))", maxWidth: "calc(100vw - 32px)", boxSizing: "border-box", whiteSpace: "normal" }}>
                   <button onClick={() => { setMenuPlus(false); onPrintAnnexe(site); }} style={{ ...btnGhost("#0F8A5F"), justifyContent: "flex-start" }} title="Génère un fichier Word séparé regroupant toutes les photos du site, classées par équipement et par contrôle">
                     <ImagePlus size={13} /> Annexe photos
                   </button>
