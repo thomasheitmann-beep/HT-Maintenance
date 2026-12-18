@@ -26305,6 +26305,11 @@ function runsResultatClient(a, { taille = 16 } = {}) {
 // TC → liste (caractéristiques dans l'identification) ; mesures → tableau « Mesures » de la fiche (ou sur place pour la conversion d'énergie).
 function docxTableMesuresClient(rowsEntree, garderAvecSuite = false) {
   const ctx = DOCX_FICHE_EN_COURS;
+  // Relevé des tensions batterie : les éléments hors tolérance restent dans le tableau sous le graphique (pas de doublon dans « Contrôles réalisés »).
+  if (ctx && ctx.sectionKey === "releve_tensions") {
+    const l = rowsEntree.filter((r) => !r.intertitre).map((r) => analyseLigneClient(r));
+    return l.length ? docxTableMesuresFiche(l, garderAvecSuite) : null;
+  }
   const lignes = [];
   rowsEntree.forEach((r) => {
     if (r.intertitre) return;
