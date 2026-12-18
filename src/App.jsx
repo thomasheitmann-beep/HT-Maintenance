@@ -25783,6 +25783,8 @@ function ajouterVigilanceFiche(texte) {
   textesVigilanceNote(texte).forEach((x) => { if (!DOCX_FICHE_EN_COURS.vigilance.includes(x)) DOCX_FICHE_EN_COURS.vigilance.push(x); });
   return true;
 }
+// S, FP et P calculés (U × I) : affichés uniquement dans l'application — dans le rapport, ils portaient à confusion avec les valeurs relevées.
+const CALCULS_PUISSANCE_DANS_RAPPORT = false;
 let DOCX_NOTES_DERNIERE_FICHE = []; // notes de méthode de la dernière fiche générée (reprises dans l'annexe technique)
 function docxNormeNote(texte) {
   if (DOCX_FICHE_EN_COURS) {
@@ -30214,7 +30216,7 @@ function docxEquipementElementsFiche(eq, locaux, allSites, rapportDate = "") {
       const monoRes = eq.controles?.regimes_reseaux?.[suffixRes] === "Monophasé";
       const s = calcPuissanceApparente(eq, sec.key, suffixRes);
       const pCalc = calcPuissanceActive(eq, sec.key, suffixRes, monoRes);
-      if (s !== null) {
+      if (CALCULS_PUISSANCE_DANS_RAPPORT && s !== null) {
         elements.push(new DOCX.Paragraph({ spacing: { before: 60, after: 20 }, children: [new DOCX.TextRun({ text: `Puissance apparente calculée (S = U × I${monoRes ? "" : " × √3"}) : ${s} kVA`, bold: !DOCX_FICHE_EN_COURS, size: DOCX_FICHE_EN_COURS ? 15 : 17, color: DOCX_FICHE_EN_COURS ? "5A6573" : DOCX_DARK })] }));
         if (pCalc !== null) elements.push(new DOCX.Paragraph({ spacing: { before: 0, after: 40 }, children: [new DOCX.TextRun({ text: `Puissance active calculée (P = S × FP) : ${pCalc} kW`, bold: !DOCX_FICHE_EN_COURS, size: DOCX_FICHE_EN_COURS ? 15 : 17, color: DOCX_FICHE_EN_COURS ? "5A6573" : DOCX_DARK })] }));
         else elements.push(docxSpacer(40));
@@ -30243,7 +30245,7 @@ function docxEquipementElementsFiche(eq, locaux, allSites, rapportDate = "") {
       const monoUtil = eq.controles?.regimes_reseaux?.utilisation === "Monophasé";
       const sUtil = calcPuissanceApparente(eq, sec.key, "utilisation");
       const pUtil = calcPuissanceActive(eq, sec.key, "utilisation", monoUtil);
-      if (sUtil !== null) {
+      if (CALCULS_PUISSANCE_DANS_RAPPORT && sUtil !== null) {
         elements.push(new DOCX.Paragraph({ spacing: { before: 40, after: 20 }, children: [new DOCX.TextRun({ text: `Puissance apparente calculée (S = U × I${monoUtil ? "" : " × √3"}) : ${sUtil} kVA`, bold: !DOCX_FICHE_EN_COURS, size: DOCX_FICHE_EN_COURS ? 15 : 17, color: DOCX_FICHE_EN_COURS ? "5A6573" : DOCX_DARK })] }));
         if (pUtil !== null) {
           const fpUtilAffiche = Math.round((pUtil / sUtil) * 1000) / 1000;
