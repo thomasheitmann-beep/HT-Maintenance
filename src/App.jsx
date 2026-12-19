@@ -17157,7 +17157,7 @@ function genererSynoptiqueBatterie(eq, allEquipements) {
 }
 // Économie d'énergie : un schéma n'est redessiné que si une donnée change réellement (photos et textes libres ignorés),
 // et une demi-seconde après la dernière frappe — au lieu d'un dessin complet en double résolution à chaque caractère saisi.
-const signatureSchema = (x) => { try { return JSON.stringify(x, (k, v) => (k === "photos" || k === "dataUrl" || k === "remarquesComplement" || k === "remarquesModifiees" || k === "remarquesModifieesBase" || k === "remarquesAncienne" || k === "courbeDechargeDonnees" || k === "courbeFiles" ? undefined : v)); } catch (e) { return String(Math.random()); } };
+const signatureSchema = (x) => { try { return JSON.stringify(x, (k, v) => (k === "photos" || k === "dataUrl" || k === "remarquesComplement" || k === "remarquesModifiees" || k === "remarquesModifieesBase" || k === "choixPreconisations" || k === "remarquesAncienne" || k === "courbeDechargeDonnees" || k === "courbeFiles" ? undefined : v)); } catch (e) { return String(Math.random()); } };
 const COMPTEUR_DESSINS = { n: 0 }; // (diagnostic) nombre de schémas dessinés depuis l'ouverture
 function useSchemaDiffere(generer, signature, delai = 450) {
   const genRef = useRef(generer); genRef.current = generer;
@@ -19614,10 +19614,47 @@ const RECO_PAR_CATEGORIE = {
   etat_defaillant: (s) => `Remettre en conformité : ${s}.`,
   etat_degrade: (s) => `Surveiller à la prochaine visite : ${s}.`,
 };
+// Choix de la préconisation par le technicien : formulations proposées en plus de la formulation automatique (RECO_PAR_CATEGORIE).
+// Chaque fonction reçoit les sujets (texte), le groupe et les éléments concernés (organes, sans le type de mesure).
+const ALTERNATIVES_PRECONISATION = {
+  mesure: [(s, g, el) => `Remplacer l'élément concerné (${el})`, (s) => `Refaire la mesure à la prochaine visite (${s})`, (s) => `Surveiller à la prochaine visite (${s})`],
+  thermique: [(s) => `Resserrer les connexions et refaire la thermographie (${s})`, (s) => `Surveiller à la prochaine visite (${s})`],
+  etat_degrade: [(s) => `Remettre en conformité : ${s}`, (s) => `Remplacer l'élément concerné : ${s}`],
+  etat_defaillant: [(s) => `Remplacer l'élément concerné : ${s}`],
+  disjoncteur: [(s) => `Faire vérifier les réglages par l'exploitant ou le constructeur (${s})`],
+  protection: [(s) => `Faire vérifier les réglages par l'exploitant ou le constructeur (${s})`],
+  contact: [(s, g, el) => `Remplacer l'élément concerné (${el})`, (s) => `Surveiller à la prochaine visite (${s})`],
+  serrage: [(s) => `Surveiller à la prochaine visite (${s})`],
+  isolement: [(s) => `Surveiller l'isolement à la prochaine visite (${s})`],
+  enroulements: [(s) => `Surveiller à la prochaine visite (${s})`],
+};
+// Formulations proposées pour un groupe : automatique, alternatives de la famille, puis « prévoir au prochain arrêt » et « surveiller » (si absentes).
+function optionsPreconisation(cle, sujets, g) {
+  const auto = String(RECO_PAR_CATEGORIE[cle](sujets, g)).trim().replace(/[.\s]+$/, "");
+  const elements = listeFr([...new Set((g.sujets || []).map((x) => { const t = String(x); const k = t.lastIndexOf(" — "); const e = k > 0 ? t.slice(k + 3) : t; return e.charAt(0).toLowerCase() + e.slice(1); }))]);
+  const opts = [auto, ...(ALTERNATIVES_PRECONISATION[cle] || []).map((f) => String(f(sujets, g, elements)).trim().replace(/[.\s]+$/, ""))];
+  if (!/^surveiller/i.test(auto) && !opts.some((o) => /prochain arrêt/i.test(o))) opts.push(`Prévoir au prochain arrêt : ${auto.charAt(0).toLowerCase()}${auto.slice(1)}`);
+  if (sujets && !opts.some((o) => /^surveiller/i.test(o))) opts.push(`Surveiller à la prochaine visite (${sujets})`);
+  return [...new Set(opts)];
+}
+// Présélection : si un constat demande le remplacement d'un élément du groupe (« Bobine de fermeture à remplacer »), la formulation « Remplacer… » est proposée d'office.
+function indexPreselection(options, g, phrases) {
+  const k = options.findIndex((o) => /^Remplacer l'élément concerné/i.test(o));
+  if (k < 0) return 0;
+  const elements = (g.sujets || []).map((x) => { const t = String(x); const i = t.lastIndexOf(" — "); return (i > 0 ? t.slice(i + 3) : t).toLowerCase().trim(); }).filter((x) => x.length > 3);
+  return (phrases || []).some((p) => /remplac/i.test(p) && elements.some((e) => String(p).toLowerCase().includes(e))) ? k : 0;
+}
 const MAX_PRECONISATIONS = 5;
 const ORDRE_RECO = ["huile_dga_critique", "huile_pcb", "huile_physique", "huile_chimique", "huile_dga", "huile_furanes", "huile_eclair", "huile_aspect", "huile_surveillance", "capacite_modules", "module", "redondance_modules", "redondance_parallele", "partage_charge", "surcharge_condensateurs", "resonance", "self_accord", "fusible_calibre", "fusible_ib", "fusible", "fusible_rechange", "securite_non_conforme", "serrure_hs", "serrure_demontee", "serrure_cle_cassee", "serrure_cle_absente", "serrure_grippee", "serrure_marquage", "surcharge_kw", "batterie_capacite", "batterie_dimensionnement", "batterie_branche", "surveillance_declenchement", "alimentation_auxiliaire_relais", "seuil_terre_capteur", "maintenance_relais", "thdi_entree", "neutre_harmoniques", "temperature_batterie", "ondulation_batterie", "isolement_continu", "reglage_ir", "svg_sature", "serrage", "contact", "isolement", "enroulements", "huile", "mise_terre", "protection", "disjoncteur", "batterie_decharge", "batterie_decharge_ponctuel", "batterie", "gradin", "cosphi", "usure", "proprete", "ventilation", "thermique", "mesure", "etat_defaillant", "etat_degrade"];
 // Préconisations dédoublonnées, regroupées par famille, les plus urgentes en premier.
-function preconisationsDepuisConstats(constats) {
+function preconisationsDepuisConstats(constats, choix = null) {
+  const recos = [...new Set(preconisationsDetaillees(constats, choix).filter((d) => !d.masquee).map((d) => d.texte))]; // deux choix identiques : une seule ligne
+  // Courtes et lisibles : au plus 5 préconisations, les plus urgentes d'abord.
+  if (recos.length > MAX_PRECONISATIONS) return [...recos.slice(0, MAX_PRECONISATIONS - 1), "Traiter les autres points relevés dans les constats."];
+  return recos;
+}
+// Détail des préconisations : pour chaque famille, les formulations proposées, l'index choisi (ou le texte libre) et le texte retenu.
+function preconisationsDetaillees(constats, choix = null) {
   const groupes = {};
   constats.forEach((c) => {
     const cle = c.categorie === "etat" ? (c.rang >= 2 ? "etat_defaillant" : "etat_degrade") : c.categorie;
@@ -19659,12 +19696,52 @@ function preconisationsDepuisConstats(constats) {
       // Repères de mesure (« Phase 2 - Terre », « BT – Terre », « HTA – BT »…) : majuscule conservée.
       const repereMesure = (x) => /^(Phase\s*\d|HTA|BT\d?|L\d|Terre)\b/.test(String(x)) || /\s[-–]\s(Terre|Masse|HTA|BT\d?|Phase)/.test(String(x));
       const sujets = listeFr([...new Set(g.sujets)].map((x) => (cle === "usure" || /^[A-ZÉ0-9]{2}/.test(String(x)) || repereMesure(x) ? x : String(x).charAt(0).toLowerCase() + String(x).slice(1))));
-      const t = String(RECO_PAR_CATEGORIE[cle](sujets, g)).trim().replace(/[.\s]+$/, "");
-      return finPhrase(g.rang >= 2 ? `${t} — Prioritaire` : t);
+      const options = optionsPreconisation(cle, sujets, g);
+      const c = (choix && choix[cle]) || null;
+      const preselection = indexPreselection(options, g, constats.map((x) => x.phrase));
+      const index = c && Number.isInteger(c.i) && c.i >= 0 && c.i < options.length ? c.i : preselection;
+      const libre = c && typeof c.libre === "string" && c.libre.trim() ? c.libre.trim().replace(/[.\s]+$/, "") : "";
+      const t = libre || options[index];
+      return { cle, rang: g.rang, options, index, libre, masquee: !!(c && c.masque), texte: finPhrase(g.rang >= 2 ? `${t} — Prioritaire` : t) };
     });
-  // Courtes et lisibles : au plus 5 préconisations, les plus urgentes d'abord.
-  if (recos.length > MAX_PRECONISATIONS) return [...recos.slice(0, MAX_PRECONISATIONS - 1), "Traiter les autres points relevés dans les constats."];
   return recos;
+}
+// Choix de la formulation de chaque préconisation (liste proposée selon l'anomalie, texte libre, ou ne pas afficher).
+function ChoixPreconisations({ eq, update, contexte }) {
+  const details = useMemo(() => {
+    try { const c = analyserAnomaliesEquipement(eq, contexte); return c.length ? preconisationsDetaillees([...c].sort((a, b) => b.rang - a.rang), eq.choixPreconisations || null) : []; } catch (e) { return []; }
+  }, [eq, contexte.rapportDate, contexte.allEquipements, contexte.locaux]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!details.length) return null;
+  const choisir = (cle, valeur) => {
+    const actuel = { ...(eq.choixPreconisations || {}) };
+    if (valeur === null) delete actuel[cle]; else actuel[cle] = valeur;
+    const { choixPreconisations, ...reste } = eq;
+    update(Object.keys(actuel).length ? { ...reste, choixPreconisations: actuel } : reste);
+  };
+  return (
+    <div style={{ background: "#fff", border: "1px solid #E2E6EB", borderRadius: 10, padding: "10px 12px", marginBottom: 10 }}>
+      <div style={{ fontSize: 10.5, fontWeight: 800, color: "#0A5DA8", letterSpacing: 0.5, marginBottom: 8 }}>CHOIX DES PRÉCONISATIONS DU RAPPORT</div>
+      {details.map((d) => {
+        const c = (eq.choixPreconisations || {})[d.cle] || {};
+        const valeur = c.masque ? "masque" : typeof c.libre === "string" ? "libre" : String(d.index);
+        return (
+          <div key={d.cle} style={{ marginBottom: 8 }}>
+            <select value={valeur} onChange={(e) => { const v = e.target.value; choisir(d.cle, v === "masque" ? { masque: true } : v === "libre" ? { libre: c.libre || d.options[d.index] } : { i: Number(v) }); }}
+              style={{ width: "100%", maxWidth: "100%", fontSize: 13, padding: "7px 8px", borderRadius: 8, border: "1px solid #D8DEE5", background: c.masque ? "#F4F6F8" : "#F7F9FB", color: c.masque ? "#8B96A3" : "#1A1F26", boxSizing: "border-box" }}>
+              {d.options.map((o, k) => <option key={k} value={String(k)}>{o}{k === 0 ? " (proposition automatique)" : ""}</option>)}
+              <option value="libre">Texte libre…</option>
+              <option value="masque">Ne pas afficher dans le rapport</option>
+            </select>
+            {valeur === "libre" && (
+              <TextInput value={c.libre || ""} onChange={(e) => choisir(d.cle, { libre: e.target.value })} placeholder="Préconisation à afficher dans le rapport" style={{ marginTop: 6, width: "100%", boxSizing: "border-box" }} />
+            )}
+            {d.rang >= 2 && !c.masque && <div style={{ fontSize: 10.5, color: "#C0392B", fontWeight: 700, marginTop: 3 }}>Prioritaire (anomalie défaillante)</div>}
+          </div>
+        );
+      })}
+      <div style={{ fontSize: 11, color: "#8B96A3" }}>La formulation choisie remplace la préconisation automatique dans le rapport et le plan d'actions ; le choix est gardé tant que l'anomalie existe.</div>
+    </div>
+  );
 }
 // Aperçu des remarques calculées + complément libre du technicien (fiche équipement).
 function RemarquesAutomatiques({ eq, update, contexte }) {
@@ -19714,6 +19791,7 @@ function RemarquesAutomatiques({ eq, update, contexte }) {
           {p.preconisations.length ? p.preconisations.map((t, i) => puce(t, "#0A5DA8", i)) : <div style={{ fontSize: 12.5, color: "#8B96A3", fontStyle: "italic" }}>Aucune action nécessaire.</div>}
         </div>
       </div>}
+      {!modifiees && !edition && <ChoixPreconisations eq={eq} update={update} contexte={contexte} />}
       {!modifiees && <div style={{ fontSize: 11, color: "#8B96A3", marginBottom: 10 }}>Calculées à partir des contrôles, des mesures et des pièces d'usure : toujours à jour, reprises telles quelles dans le rapport et la synthèse du site. « Modifier » permet de les retoucher.</div>}
       <Field label="Complément du technicien (facultatif, repris dans le rapport)">
         <TextArea value={complement} onChange={(e) => setComplement(e.target.value)} placeholder="Information à ajouter pour le client (contexte, accès, remarque particulière…)" style={{ minHeight: 80, fontSize: 14, lineHeight: 1.5 }} />
@@ -19787,7 +19865,7 @@ function genererRemarquesEquipement(eq, contexte) {
   if (!constats.length && rempl.length) return `Constats :\n• Aucune anomalie relevée : contrôles conformes.\n${rempl.map((x) => "• " + x).join("\n")}`;
   if (!constats.length) return "Aucune anomalie relevée : contrôles conformes.";
   const tries = [...constats].sort((a, b) => b.rang - a.rang);
-  const recos = preconisationsDepuisConstats(tries);
+  const recos = preconisationsDepuisConstats(tries, eq.choixPreconisations || null);
   return `Constats :\n${[...tries.map((c) => c.phrase), ...rempl].map((x) => "• " + x).join("\n")}${recos.length ? `\n\nPréconisations :\n${recos.map((r) => "• " + r).join("\n")}` : ""}`;
 }
 // ----- Analyse du texte (pour le rendu Word / aperçu) -----
